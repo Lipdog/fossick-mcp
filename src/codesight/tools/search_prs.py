@@ -1,0 +1,188 @@
+"""search_prs — search pull requests across GitHub."""
+
+
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from codesight.github_client import get_client
+from codesight.hints import format_hints, generate_hints
+from codesight.server import mcp
+
+
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+))
+async def search_prs(
+    query: str = "",
+    repo: str = "",
+    state: str = "all",
+    author: str = "",
+    label: str = "",
+    created: str = "",
+    sort: str = "best-match",
+    page: int = 1,
+    per_page: int = 10,
+    include_diff: bool = False,
+    include_comments: bool = False,
+) -> str:
+    """Search pull requests on GitHub with rich filtering.
+
+    Args:
+        query: Free-text search terms (matched against PR title/body).
+        repo: Restrict to a repository (``owner/repo``).
+        state: Filter by state — ``open``, ``closed``, ``merged``, or
+               ``all`` (default).
+        author: Filter by PR author username.
+        label: Filter by label name.
+        created: Date filter, e.g. ``>2025-01-01`` or
+                 ``2025-01-01..2025-06-01``.
+        sort: Sort order — ``best-match``, ``created``, ``updated``,
+              ``comments``.
+        page: Result page (1-based).
+        per_page: Results per page (max 100).
+        include_diff: Fetch changed files for each PR (slower).
+        include_comments: Fetch full PR body and review comments (slower).
+
+    Returns:
+        Formatted list of matching pull requests with metadata and
+        optionally file changes or comments.
+    """
+    try:
+        client = get_client()
+
+        # Build the search query
+        parts: list[str] = ["type:pr"]
+        if query:
+            parts.append(query)
+        if repo:
+            parts.append(f"repo:{repo}")
+        if state == "merged":
+            parts.append("is:merged")
+        elif state == "open":
+            parts.append("is:open")
+        elif state == "closed":
+            parts.append("is:closed")
+            parts.append("is:unmerged")
+        # state == "all" — no extra filter
+        if author:
+            parts.append(f"author:{author}")
+        if label:
+            parts.append(f"label:{label}")
+        if created:
+            parts.append(f"created:{created}")
+
+        search_query = " ".join(parts)
+        sort_param = sort if sort != "best-match" else "best match"
+        result = await client.search_issues(
+            search_query, sort=sort_param, page=page, per_page=per_page,
+        )
+
+        total = result.get("total_count", 0)
+        items = result.get("items", [])
+
+        if total == 0:
+            return "No pull requests matched the query."
+
+        lines: list[str] = [
+            f"Found {total} PR(s) (showing page {page}):",
+            "",
+        ]
+
+        for item in items:
+            number = item.get("number", "?")
+            title = item.get("title", "untitled")
+            user = item.get("user", {}).get("login", "unknown")
+            pr_state = item.get("state", "unknown")
+            html_url = item.get("html_url", "")
+            created_at = item.get("created_at", "")
+            labels = [lbl.get("name", "") for lbl in item.get("labels", [])]
+            pull_request = item.get("pull_request", {})
+            merged_at = pull_request.get("merged_at")
+
+            display_state = "merged" if merged_at else pr_state
+
+            lines.append(f"**#{number}** {title}")
+            lines.append(
+                f"  Author: {user} | State: {display_state} "
+                f"| Created: {created_at}"
+            )
+            if merged_at:
+                lines.append(f"  Merged: {merged_at}")
+            if labels:
+                lines.append(f"  Labels: {', '.join(labels)}")
+            lines.append(f"  URL: {html_url}")
+
+            # Extract owner/repo from the URL for follow-up API calls
+            repo_full = _repo_from_url(html_url)
+
+            if include_diff and repo_full:
+                await _append_diff(client, lines, repo_full, number)
+
+            if include_comments and repo_full:
+                await _append_comments(client, lines, repo_full, number)
+
+            lines.append("")
+
+        params = {
+            "query": query, "repo": repo, "state": state,
+            "author": author, "label": label,
+        }
+        hints = generate_hints("search_prs", params, result)
+        lines.append(format_hints(hints))
+
+        return "\n".join(lines)
+
+    except Exception as e:
+        raise ToolError(f"Error searching pull requests: {e}")
+
+
+# -- helpers ----------------------------------------------------------------
+
+def _repo_from_url(html_url: str) -> str | None:
+    """Extract ``owner/repo`` from a GitHub PR URL."""
+    # https://github.com/owner/repo/pull/123
+    parts = html_url.split("/")
+    if len(parts) >= 5:
+        return f"{parts[3]}/{parts[4]}"
+    return None
+
+
+async def _append_diff(
+    client, lines: list[str], repo_full: str, number: int,
+) -> None:
+    """Append changed-file summary to *lines*."""
+    try:
+        owner, repo_name = repo_full.split("/")
+        files = await client.get_pull_files(owner, repo_name, number)
+        if files:
+            lines.append(f"  Changed files ({len(files)}):")
+            for f in files[:20]:
+                fname = f.get("filename", "")
+                adds = f.get("additions", 0)
+                dels = f.get("deletions", 0)
+                status = f.get("status", "")
+                lines.append(f"    {status}: {fname} (+{adds} -{dels})")
+            if len(files) > 20:
+                lines.append(f"    ... and {len(files) - 20} more files")
+    except Exception:
+        lines.append("  (Could not fetch diff)")
+
+
+async def _append_comments(
+    client, lines: list[str], repo_full: str, number: int,
+) -> None:
+    """Append PR body preview to *lines*."""
+    try:
+        owner, repo_name = repo_full.split("/")
+        pr_detail = await client.get_pull(owner, repo_name, number)
+        body = pr_detail.get("body", "") or ""
+        if body:
+            preview = body[:500]
+            if len(body) > 500:
+                preview += "..."
+            lines.append(f"  Body: {preview}")
+    except Exception:
+        lines.append("  (Could not fetch comments)")
