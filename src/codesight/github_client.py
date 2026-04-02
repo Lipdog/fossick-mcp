@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
+import subprocess
 import time
 from typing import Any
 
@@ -291,12 +293,29 @@ _client: GitHubClient | None = None
 
 
 def _resolve_token() -> str:
-    """Try multiple sources to find a GitHub token."""
-    # Check common env var names (Claude Code injects these from settings.json)
-    for var in ("GITHUB_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN", "GH_TOKEN"):
+    """Try multiple sources to find a GitHub token.
+
+    Preference order:
+      1. GH_TOKEN / GITHUB_TOKEN / GITHUB_PERSONAL_ACCESS_TOKEN env vars
+      2. `gh auth token` (GitHub CLI)
+    """
+    for var in ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN"):
         token = os.environ.get(var, "").strip()
         if token:
             return token
+    # Fall back to GitHub CLI
+    if shutil.which("gh"):
+        try:
+            result = subprocess.run(
+                ["gh", "auth", "token"],
+                capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0:
+                token = result.stdout.strip()
+                if token:
+                    return token
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     return ""
 
 
