@@ -8,9 +8,11 @@ running a language server.
 
 
 import re
+from typing import Annotated
 
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
@@ -87,34 +89,15 @@ def _is_definition(fragment: str, name: str, language: str | None) -> bool:
     openWorldHint=True,
 ))
 async def find_symbol(
-    name: str,
-    repo: str = "",
-    language: str = "",
-    kind: str = "",
-    path: str = "",
-    page: int = 1,
-    per_page: int = 20,
+    name: Annotated[str, Field(description="Symbol name (function, class, type, variable).")],
+    repo: Annotated[str, Field(description="Scope to one repo (owner/repo). Omit for cross-repo search.")] = "",
+    language: Annotated[str, Field(description="Filter by programming language.")] = "",
+    kind: Annotated[str, Field(description="Reserved for future kind filtering.")] = "",
+    path: Annotated[str, Field(description="File path filter (e.g. src/).")] = "",
+    page: Annotated[int, Field(description="Result page.")] = 1,
+    per_page: Annotated[int, Field(description="Results per page (max 100).")] = 20,
 ) -> str:
-    """Locate where a symbol is DEFINED (goto-definition).
-
-    Searches for the symbol name across GitHub code, then filters to
-    lines that look like actual definitions (function declarations, class
-    definitions, type declarations) rather than usages or imports.
-
-    This is like an IDE's "Go to Definition" but works remotely on any
-    GitHub repo without cloning or running a language server.
-
-    Scope: One repo (provide `repo`) or all of GitHub (omit `repo`).
-
-    Args:
-        name: Symbol name (function, class, type, variable).
-        repo: "owner/repo" to scope to one repo. Omit for cross-repo search.
-        language: Filter by language (e.g. "python", "go", "typescript").
-        kind: Unused currently, reserved for future kind filtering.
-        path: File path filter (e.g. "src/").
-        page: Result page.
-        per_page: Results per page (max 100).
-    """
+    """Goto-definition: find where a symbol is defined in one repo or across all of GitHub. Searches for the symbol name and filters results to likely definitions (function/class/type declarations) using language-specific patterns for Python, JS, TS, Go, Rust, Java, Ruby, C, C++. NOT for finding usages or call-sites (use find_references)."""
     try:
         client = get_client()
 

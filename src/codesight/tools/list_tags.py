@@ -1,8 +1,11 @@
 """list_tags — list tags or releases for a GitHub repository."""
 
 
+from typing import Annotated
+
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
@@ -16,30 +19,13 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def list_tags(
-    owner: str,
-    repo: str,
-    releases: bool = False,
-    page: int = 1,
-    per_page: int = 20,
+    owner: Annotated[str, Field(description="Repository owner.")],
+    repo: Annotated[str, Field(description="Repository name.")],
+    releases: Annotated[bool, Field(description="If true, fetch releases (with changelogs and assets) instead of bare tags.")] = False,
+    page: Annotated[int, Field(description="Result page.")] = 1,
+    per_page: Annotated[int, Field(description="Results per page (max 100).")] = 20,
 ) -> str:
-    """List tags or releases for a repository.
-
-    When *releases* is False (default), returns lightweight tag names
-    with their commit SHAs.  When True, returns full release objects
-    including the tag name, release title, changelog body, publish date,
-    and attached assets.
-
-    Args:
-        owner: Repository owner.
-        repo: Repository name.
-        releases: If True, fetch releases (with changelogs and assets)
-                  instead of bare tags.
-        page: Result page (1-based).
-        per_page: Results per page (max 100).
-
-    Returns:
-        Formatted list of tags or releases with metadata.
-    """
+    """List tags or releases for one repository. Default mode returns lightweight tag names with commit SHAs. Release mode (releases=true) returns full release objects including tag name, title, changelog body, publish date, and attached assets. Use to find version numbers and release history — get tag names here, then pass them to compare to diff between releases."""
     try:
         client = get_client()
 

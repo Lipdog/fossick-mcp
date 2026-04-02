@@ -1,8 +1,11 @@
 """compare — compare two Git refs in a repository."""
 
 
+from typing import Annotated
+
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
@@ -16,29 +19,13 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def compare(
-    owner: str,
-    repo: str,
-    base: str,
-    head: str,
-    path: str = "",
+    owner: Annotated[str, Field(description="Repository owner.")],
+    repo: Annotated[str, Field(description="Repository name.")],
+    base: Annotated[str, Field(description="Base ref (branch, tag, or SHA).")],
+    head: Annotated[str, Field(description="Head ref (branch, tag, or SHA).")],
+    path: Annotated[str, Field(description="Only show files whose path contains this substring.")] = "",
 ) -> str:
-    """Compare two commits, branches, or tags in a GitHub repository.
-
-    Shows how many commits *head* is ahead/behind *base*, lists the
-    commits in between, and summarises file-level changes with truncated
-    diffs (max 50 lines per file).
-
-    Args:
-        owner: Repository owner.
-        repo: Repository name.
-        base: Base ref (branch, tag, or SHA).
-        head: Head ref (branch, tag, or SHA).
-        path: If provided, only show files whose path contains this
-              substring.
-
-    Returns:
-        Formatted comparison with commit list and file change summaries.
-    """
+    """Compare two commits, branches, or tags in one GitHub repository. Shows ahead/behind counts, lists commits between the refs, and summarizes file-level changes with truncated diffs (max 50 lines per file). Optional path filter to focus on specific files. Use list_tags first to find tag names for release comparisons."""
     try:
         client = get_client()
 

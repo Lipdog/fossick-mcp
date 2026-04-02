@@ -3,9 +3,11 @@
 
 import base64
 import re
+from typing import Annotated
 
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
@@ -20,36 +22,16 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def get_file(
-    owner: str,
-    repo: str,
-    path: str,
-    ref: str = "",
-    start_line: int = 0,
-    end_line: int = 0,
-    match: str = "",
-    match_context: int = 5,
+    owner: Annotated[str, Field(description="Repository owner.")],
+    repo: Annotated[str, Field(description="Repository name.")],
+    path: Annotated[str, Field(description="File path within the repo.")],
+    ref: Annotated[str, Field(description="Branch, tag, or commit SHA. Defaults to the default branch.")] = "",
+    start_line: Annotated[int, Field(description="First line to show (1-indexed).")] = 0,
+    end_line: Annotated[int, Field(description="Last line to show (1-indexed, inclusive).")] = 0,
+    match: Annotated[str, Field(description="Show only lines containing this substring (case-insensitive). Surround with / for regex.")] = "",
+    match_context: Annotated[int, Field(description="Context lines around each match.")] = 5,
 ) -> str:
-    """Read file content from a GitHub repository.
-
-    Supports line range slicing and match filtering to extract exactly
-    the code you need without reading the entire file output.
-
-    Scope: One specific file in one repo.
-    When to use: Reading implementation details after finding a file
-    via search_code, find_symbol, or repo_tree.
-
-    Args:
-        owner: Repository owner (e.g. "pallets").
-        repo: Repository name (e.g. "flask").
-        path: File path within the repo (e.g. "src/flask/app.py").
-        ref: Branch, tag, or commit SHA. Defaults to the default branch.
-        start_line: First line to show (1-indexed). Use with end_line for
-                    a specific range.
-        end_line: Last line to show (1-indexed, inclusive).
-        match: Show only lines containing this substring (case-insensitive).
-               Surround with / for regex: "/def process_\\w+/".
-        match_context: Number of context lines around each match (default 5).
-    """
+    """Read file content from one file in a GitHub repository. Returns full file with line numbers, supports line range slicing (start_line/end_line) and substring/regex match filtering with context lines. Truncates files over 500 lines unless a range or match is specified. Use after locating a file via search_code, find_symbol, or repo_tree."""
     try:
         # Cache key includes ref for immutability
         ttl = 3600 if ref and len(ref) == 40 else 300  # SHA = long TTL
@@ -98,7 +80,7 @@ async def get_file(
             output = header + "\n\n" + "\n".join(numbered)
 
         # Apply match filter
-        elif match is not None:
+        elif match:
             # Check if it's a regex pattern (surrounded by /)
             if match.startswith("/") and match.endswith("/") and len(match) > 2:
                 pat = re.compile(match[1:-1], re.IGNORECASE)

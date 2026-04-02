@@ -2,9 +2,11 @@
 
 
 import fnmatch
+from typing import Annotated
 
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
@@ -39,33 +41,15 @@ def _format_size(size: int) -> str:
     openWorldHint=True,
 ))
 async def repo_tree(
-    owner: str,
-    repo: str,
-    path: str = "",
-    ref: str = "",
-    depth: int = 2,
-    pattern: str = "",
-    show_sizes: bool = False,
+    owner: Annotated[str, Field(description="Repository owner.")],
+    repo: Annotated[str, Field(description="Repository name.")],
+    path: Annotated[str, Field(description="Subdirectory to start from. Empty = root.")] = "",
+    ref: Annotated[str, Field(description="Branch, tag, or commit SHA. Defaults to the default branch.")] = "",
+    depth: Annotated[int, Field(description="How many levels deep to show (1-3).")] = 2,
+    pattern: Annotated[str, Field(description="Glob filter for filenames (e.g. *.py). Dirs always shown.")] = "",
+    show_sizes: Annotated[bool, Field(description="Include file sizes in the output.")] = False,
 ) -> str:
-    """View repository file tree with optional filtering.
-
-    Explore the structure of a GitHub repository. Supports depth control,
-    glob pattern filtering, and automatic noise directory filtering.
-
-    Scope: One repo, or a subdirectory within it.
-    When to use: Understanding project layout, finding entry points,
-    discovering key files before reading them.
-
-    Args:
-        owner: Repository owner (e.g. "pallets").
-        repo: Repository name (e.g. "flask").
-        path: Subdirectory to start from (e.g. "src/flask"). Empty = root.
-        ref: Branch, tag, or commit SHA. Defaults to the repo's default branch.
-        depth: How many levels deep to show (1-3). Default 2.
-        pattern: Glob filter for filenames (e.g. "*.py", "*.ts"). Only
-                 matching files are shown; directories are always shown.
-        show_sizes: Include file sizes in the output.
-    """
+    """View the file tree of a GitHub repository or subdirectory. Recursive listing with depth control (1-3 levels), glob pattern filtering (e.g. *.py), and optional file sizes. Automatically filters noise directories (node_modules, __pycache__, .venv, dist, etc.). Use to understand project layout and discover key files before reading them with get_file."""
     depth = max(1, min(3, depth))
 
     try:
@@ -145,8 +129,20 @@ async def repo_tree(
         header += f" @ `{ref}`"
         lines = [header, f"{file_count} files, {dir_count} directories", ""]
 
-        # Sort: directories first, then files, alphabetically
-        filtered.sort(key=lambda e: (0 if e.get("type") == "tree" else 1, e.get("path", "")))
+        # Sort in tree order: children after parent, dirs before files at each level
+        def _tree_key(e: dict) -> str:
+            parts = e["path"].split("/")
+            # Tag each path segment: dirs sort before files via \x00 vs \x01
+            tagged = []
+            for i, part in enumerate(parts):
+                is_last = i == len(parts) - 1
+                if not is_last or e["type"] == "tree":
+                    tagged.append(f"\x00{part}")
+                else:
+                    tagged.append(f"\x01{part}")
+            return "/".join(tagged)
+
+        filtered.sort(key=_tree_key)
 
         for entry in filtered[:300]:  # cap to prevent massive output
             entry_path = entry.get("path", "")

@@ -1,10 +1,13 @@
 """search_packages — look up packages on PyPI or npm."""
 
 
+from typing import Annotated
+
 import httpx
 
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
@@ -17,26 +20,11 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def search_packages(
-    name: str,
-    ecosystem: str = "pypi",
-    limit: int = 5,
+    name: Annotated[str, Field(description="Package name to search for.")],
+    ecosystem: Annotated[str, Field(description="Package registry: pypi or npm.")] = "pypi",
+    limit: Annotated[int, Field(description="Max results (npm only; PyPI returns exact match).")] = 5,
 ) -> str:
-    """Search for a package on PyPI or npm.
-
-    Performs an exact-match lookup first, then falls back to a broader
-    search if available.  Uses the public PyPI / npm registry APIs
-    directly (not the GitHub API).
-
-    Args:
-        name: Package name to search for.
-        ecosystem: Package registry — ``pypi`` or ``npm``.
-        limit: Maximum number of results (npm search only; PyPI returns
-               the exact match).
-
-    Returns:
-        Package metadata including version, description, license,
-        homepage, and GitHub repository URL if available.
-    """
+    """Search for a package on PyPI or npm (not GitHub — does not use GitHub API or rate limits). PyPI: exact-match lookup returning version, description, license, homepage, and GitHub URL. npm: text search returning multiple results with links. Use for looking up package metadata and versions — chain with search_repos to explore the source repository."""
     try:
         if ecosystem.lower() == "pypi":
             return await _search_pypi(name)

@@ -1,8 +1,11 @@
 """find_references — find all usages of a symbol in a repository."""
 
 
+from typing import Annotated
+
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
@@ -16,37 +19,16 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def find_references(
-    symbol: str,
-    repo: str,
-    language: str = "",
-    path: str = "",
-    exclude_definitions: bool = True,
-    exclude_imports: bool = False,
-    page: int = 1,
-    per_page: int = 30,
+    symbol: Annotated[str, Field(description="Symbol name to search for.")],
+    repo: Annotated[str, Field(description="Repository (owner/repo). Required.")],
+    language: Annotated[str, Field(description="Filter by programming language.")] = "",
+    path: Annotated[str, Field(description="Filter by file path pattern.")] = "",
+    exclude_definitions: Annotated[bool, Field(description="Subtract files containing a definition of the symbol.")] = True,
+    exclude_imports: Annotated[bool, Field(description="Filter out matches in import/require statements.")] = False,
+    page: Annotated[int, Field(description="Result page.")] = 1,
+    per_page: Annotated[int, Field(description="Results per page (max 100).")] = 30,
 ) -> str:
-    """Find all references (usages) of a symbol within a repository.
-
-    Searches for every occurrence of *symbol* in the given repo and
-    optionally filters out definition sites and import statements so you
-    see only true call-sites / usages.
-
-    Args:
-        symbol: The symbol name to search for.
-        repo: Repository in ``owner/repo`` format (required — cross-repo
-              would be too noisy).
-        language: Filter by programming language.
-        path: Filter by file path pattern.
-        exclude_definitions: If True, subtract files that contain a
-            *definition* of the symbol (found via ``symbol:`` search).
-        exclude_imports: If True, filter out matches whose context
-            contains ``import``, ``from``, or ``require``.
-        page: Result page (1-based).
-        per_page: Results per page (max 100).
-
-    Returns:
-        Reference locations grouped by file with surrounding context.
-    """
+    """Find all usages of a symbol within one repository (cross-repo would be too noisy). Searches for every occurrence, optionally subtracting definition sites and import statements to show only true call-sites. Results grouped by file with surrounding code context. NOT for finding where a symbol is defined (use find_symbol)."""
     try:
         client = get_client()
 

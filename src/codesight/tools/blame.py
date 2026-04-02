@@ -1,19 +1,22 @@
 """blame — Git blame via GitHub's GraphQL API."""
 
 
+from typing import Annotated
+
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
 
 _BLAME_QUERY = """\
-query($owner: String!, $name: String!, $expression: String!) {
+query($owner: String!, $name: String!, $ref: String!, $path: String!) {
   repository(owner: $owner, name: $name) {
-    object(expression: $expression) {
-      ... on Blob {
-        blame {
+    object(expression: $ref) {
+      ... on Commit {
+        blame(path: $path) {
           ranges {
             startingLine
             endingLine
@@ -41,38 +44,22 @@ query($owner: String!, $name: String!, $expression: String!) {
     openWorldHint=True,
 ))
 async def blame(
-    owner: str,
-    repo: str,
-    path: str,
-    ref: str = "",
-    start_line: int = 0,
-    end_line: int = 0,
+    owner: Annotated[str, Field(description="Repository owner.")],
+    repo: Annotated[str, Field(description="Repository name.")],
+    path: Annotated[str, Field(description="File path within the repository.")],
+    ref: Annotated[str, Field(description="Branch, tag, or commit SHA. Defaults to HEAD.")] = "",
+    start_line: Annotated[int, Field(description="Only show blame from this line (1-based).")] = 0,
+    end_line: Annotated[int, Field(description="Only show blame up to this line (inclusive).")] = 0,
 ) -> str:
-    """Show git-blame information for a file via the GitHub GraphQL API.
-
-    Returns line ranges annotated with the commit SHA, message, author,
-    and date of the last change.  Useful for understanding who changed
-    what and when.
-
-    Args:
-        owner: Repository owner (e.g. ``microsoft``).
-        repo: Repository name (e.g. ``vscode``).
-        path: File path within the repository.
-        ref: Git ref (branch, tag, or SHA).  Defaults to ``HEAD``.
-        start_line: Only show blame starting from this line (1-based).
-        end_line: Only show blame up to this line (inclusive).
-
-    Returns:
-        Formatted blame ranges with commit metadata.
-    """
+    """Show git-blame for one file in a repo via GitHub's GraphQL API. Returns line ranges annotated with commit SHA, message headline, author name, and date. Supports line range filtering (start_line/end_line) to focus on specific sections. Use to understand who changed what and when — chain with search_prs to find the PR behind a blame range."""
     try:
         client = get_client()
 
-        expression = f"{ref or 'HEAD'}:{path}"
         variables = {
             "owner": owner,
             "name": repo,
-            "expression": expression,
+            "ref": ref or "HEAD",
+            "path": path,
         }
 
         data = await client.graphql(_BLAME_QUERY, variables)
@@ -89,11 +76,11 @@ async def blame(
         if not repo_obj:
             return f"Repository `{owner}/{repo}` not found."
 
-        blob = repo_obj.get("object")
-        if not blob:
+        commit_obj = repo_obj.get("object")
+        if not commit_obj:
             return f"File `{path}` not found at ref `{ref or 'HEAD'}`."
 
-        blame_data = blob.get("blame")
+        blame_data = commit_obj.get("blame")
         if not blame_data:
             return f"No blame data available for `{path}`."
 

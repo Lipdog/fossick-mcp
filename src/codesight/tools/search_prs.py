@@ -1,8 +1,11 @@
 """search_prs — search pull requests across GitHub."""
 
 
+from typing import Annotated
+
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
@@ -16,40 +19,19 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def search_prs(
-    query: str = "",
-    repo: str = "",
-    state: str = "all",
-    author: str = "",
-    label: str = "",
-    created: str = "",
-    sort: str = "best-match",
-    page: int = 1,
-    per_page: int = 10,
-    include_diff: bool = False,
-    include_comments: bool = False,
+    query: Annotated[str, Field(description="Free-text search terms (matched against PR title/body).")] = "",
+    repo: Annotated[str, Field(description="Restrict to a repository (owner/repo).")] = "",
+    state: Annotated[str, Field(description="Filter by state: open, closed, merged, or all.")] = "all",
+    author: Annotated[str, Field(description="Filter by PR author username.")] = "",
+    label: Annotated[str, Field(description="Filter by label name.")] = "",
+    created: Annotated[str, Field(description="Date filter, e.g. >2025-01-01 or 2025-01-01..2025-06-01.")] = "",
+    sort: Annotated[str, Field(description="Sort by: best-match, created, updated, or comments.")] = "best-match",
+    page: Annotated[int, Field(description="Result page.")] = 1,
+    per_page: Annotated[int, Field(description="Results per page (max 100).")] = 10,
+    include_diff: Annotated[bool, Field(description="Fetch changed files for each PR (slower).")] = False,
+    include_comments: Annotated[bool, Field(description="Fetch full PR body and review comments (slower).")] = False,
 ) -> str:
-    """Search pull requests on GitHub with rich filtering.
-
-    Args:
-        query: Free-text search terms (matched against PR title/body).
-        repo: Restrict to a repository (``owner/repo``).
-        state: Filter by state — ``open``, ``closed``, ``merged``, or
-               ``all`` (default).
-        author: Filter by PR author username.
-        label: Filter by label name.
-        created: Date filter, e.g. ``>2025-01-01`` or
-                 ``2025-01-01..2025-06-01``.
-        sort: Sort order — ``best-match``, ``created``, ``updated``,
-              ``comments``.
-        page: Result page (1-based).
-        per_page: Results per page (max 100).
-        include_diff: Fetch changed files for each PR (slower).
-        include_comments: Fetch full PR body and review comments (slower).
-
-    Returns:
-        Formatted list of matching pull requests with metadata and
-        optionally file changes or comments.
-    """
+    """Search pull requests in one repo or across all of GitHub. Filter by state (open/closed/merged), author, label, and date range. Optionally fetch changed files (include_diff) or PR body/comments (include_comments) for each result. Use for code archaeology — finding PRs related to a change, feature, or bug. Chain with compare to see diffs or blame to trace authorship."""
     try:
         client = get_client()
 

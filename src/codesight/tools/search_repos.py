@@ -6,9 +6,11 @@ When to use: Finding repos by topic, language, popularity, activity, or trending
 
 
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
@@ -23,37 +25,16 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def search_repos(
-    query: str = "",
-    topic: str = "",
-    language: str = "",
-    trending: bool = False,
-    sort: str = "best match",
-    order: str = "desc",
-    page: int = 1,
-    per_page: int = 30,
+    query: Annotated[str, Field(description="Repository search query. Supports qualifiers like topic:, stars:>N, language:, pushed:>date.")] = "",
+    topic: Annotated[str, Field(description="Filter by topic.")] = "",
+    language: Annotated[str, Field(description="Filter by programming language.")] = "",
+    trending: Annotated[bool, Field(description="If true, find repos created in the last 7 days sorted by stars.")] = False,
+    sort: Annotated[str, Field(description="Sort by: stars, forks, updated, or best match.")] = "best match",
+    order: Annotated[str, Field(description="Sort order: asc or desc.")] = "desc",
+    page: Annotated[int, Field(description="Page number.")] = 1,
+    per_page: Annotated[int, Field(description="Results per page (max 100).")] = 30,
 ) -> str:
-    """Search for GitHub repositories.
-
-    Supports the full GitHub repository search qualifier syntax:
-    ``topic:``, ``stars:>1000``, ``language:``, ``pushed:>2025-01-01``, etc.
-
-    **Trending mode:** Set ``trending=True`` to find repos created in the
-    last 7 days, sorted by stars descending.  Combine with ``language``
-    to find trending repos in a specific language.
-
-    Args:
-        query: GitHub repository search query.  Can be empty when using
-            convenience params (topic, language, trending).
-        topic: Filter by topic (appended as ``topic:`` qualifier).
-        language: Filter by programming language (appended as
-            ``language:`` qualifier).
-        trending: If True, auto-builds a query for repos created in the
-            last 7 days and sorts by stars.
-        sort: Sort field -- 'stars', 'forks', 'updated', or 'best match'.
-        order: Sort order -- 'asc' or 'desc'.
-        page: Page number for paginated results.
-        per_page: Number of results per page (max 100).
-    """
+    """Search for GitHub repositories across all of GitHub. Supports qualifiers like topic:, stars:>N, language:, pushed:>date, is:archived. Trending mode finds repos created in the last 7 days sorted by stars. Use this for discovering repositories — NOT for searching code inside repos (use search_code)."""
     try:
         # Build the final query from convenience params
         parts: list[str] = []
