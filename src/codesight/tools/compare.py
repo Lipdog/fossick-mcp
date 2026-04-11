@@ -10,6 +10,7 @@ from pydantic import Field
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import split_repo
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -19,17 +20,17 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def compare(
-    owner: Annotated[str, Field(description="Repository owner.")],
-    repo: Annotated[str, Field(description="Repository name.")],
+    repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     base: Annotated[str, Field(description="Base ref (branch, tag, or SHA).")],
     head: Annotated[str, Field(description="Head ref (branch, tag, or SHA).")],
     path: Annotated[str, Field(description="Only show files whose path contains this substring.")] = "",
 ) -> str:
     """Compare two commits, branches, or tags in one GitHub repository. Shows ahead/behind counts, lists commits between the refs, and summarizes file-level changes with truncated diffs (max 50 lines per file). Optional path filter to focus on specific files. Use list_tags first to find tag names for release comparisons."""
+    owner, name = split_repo(repo)
     try:
         client = get_client()
 
-        data = await client.get_compare(owner, repo, base, head)
+        data = await client.get_compare(owner, name, base, head)
 
         status = data.get("status", "unknown")
         ahead_by = data.get("ahead_by", 0)
@@ -39,7 +40,7 @@ async def compare(
         files = data.get("files", [])
 
         lines: list[str] = [
-            f"Comparison: `{base}` -> `{head}` in `{owner}/{repo}`",
+            f"Comparison: `{base}` -> `{head}` in `{repo}`",
             f"  Status: {status} | Ahead by {ahead_by} | Behind by {behind_by}",
             f"  Total commits: {total_commits}",
             "",
@@ -90,13 +91,11 @@ async def compare(
         else:
             lines.append("No files changed.")
 
-        params = {
-            "owner": owner, "repo": repo, "base": base, "head": head,
-        }
+        params = {"repo": repo, "base": base, "head": head}
         hints = generate_hints("compare", params, data)
         lines.append(format_hints(hints))
 
         return "\n".join(lines)
 
     except Exception as e:
-        raise ToolError(f"Error comparing `{base}` -> `{head}` in `{owner}/{repo}`: {e}")
+        raise ToolError(f"Error comparing `{base}` -> `{head}` in `{repo}`: {e}")

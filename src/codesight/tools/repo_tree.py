@@ -12,6 +12,7 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import split_repo
 
 # Directories to auto-filter from tree output
 _NOISE_DIRS = frozenset({
@@ -41,8 +42,7 @@ def _format_size(size: int) -> str:
     openWorldHint=True,
 ))
 async def repo_tree(
-    owner: Annotated[str, Field(description="Repository owner.")],
-    repo: Annotated[str, Field(description="Repository name.")],
+    repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     path: Annotated[str, Field(description="Subdirectory to start from. Empty = root.")] = "",
     ref: Annotated[str, Field(description="Branch, tag, or commit SHA. Defaults to the default branch.")] = "",
     depth: Annotated[int, Field(description="How many levels deep to show (1-3).")] = 2,
@@ -50,6 +50,7 @@ async def repo_tree(
     show_sizes: Annotated[bool, Field(description="Include file sizes in the output.")] = False,
 ) -> str:
     """View the file tree of a GitHub repository or subdirectory. Recursive listing with depth control (1-3 levels), glob pattern filtering (e.g. *.py), and optional file sizes. Automatically filters noise directories (node_modules, __pycache__, .venv, dist, etc.). Use to understand project layout and discover key files before reading them with get_file."""
+    owner, name = split_repo(repo)
     depth = max(1, min(3, depth))
 
     try:
@@ -58,27 +59,27 @@ async def repo_tree(
         # Resolve ref to a tree SHA
         if ref:
             # Get the commit for this ref to find its tree SHA
-            commits = await client.get_commits(owner, repo, sha=ref, per_page=1)
+            commits = await client.get_commits(owner, name, sha=ref, per_page=1)
             if not commits:
-                return f"Error: ref `{ref}` not found in `{owner}/{repo}`."
+                return f"Error: ref `{ref}` not found in `{repo}`."
             tree_sha = commits[0]["commit"]["tree"]["sha"]
         else:
             # Use default branch
-            repo_info = await client.get_repo(owner, repo)
+            repo_info = await client.get_repo(owner, name)
             default_branch = repo_info.get("default_branch", "main")
-            commits = await client.get_commits(owner, repo, sha=default_branch, per_page=1)
+            commits = await client.get_commits(owner, name, sha=default_branch, per_page=1)
             if not commits:
-                return f"Error: no commits found in `{owner}/{repo}`."
+                return f"Error: no commits found in `{repo}`."
             tree_sha = commits[0]["commit"]["tree"]["sha"]
             ref = default_branch
 
-        ck = cache_key("repo_tree", owner=owner, repo=repo, sha=tree_sha, path=path, depth=depth, pattern=pattern or "")
+        ck = cache_key("repo_tree", repo=repo, sha=tree_sha, path=path, depth=depth, pattern=pattern or "")
         cached = await cache.get(ck)
         if cached is not None:
             return cached
 
         # Fetch full recursive tree
-        result = await client.get_tree(owner, repo, tree_sha, recursive=True)
+        result = await client.get_tree(owner, name, tree_sha, recursive=True)
         all_entries = result.get("tree", [])
 
         # Filter entries
@@ -123,7 +124,7 @@ async def repo_tree(
                 file_count += 1
 
         # Format output
-        header = f"**{owner}/{repo}**"
+        header = f"**{repo}**"
         if path:
             header += f" / `{path}`"
         header += f" @ `{ref}`"
@@ -169,7 +170,7 @@ async def repo_tree(
         if len(filtered) > 300:
             lines.append(f"\n_(showing 300 of {len(filtered)} entries)_")
 
-        params = {"owner": owner, "repo": repo, "path": path}
+        params = {"repo": repo, "path": path}
         hints = generate_hints("repo_tree", params, {"file_count": file_count, "dir_count": dir_count})
         output = "\n".join(lines) + format_hints(hints)
 
@@ -177,4 +178,4 @@ async def repo_tree(
         return output
 
     except Exception as e:
-        raise ToolError(f"Error fetching tree for `{owner}/{repo}`: {e}")
+        raise ToolError(f"Error fetching tree for `{repo}`: {e}")

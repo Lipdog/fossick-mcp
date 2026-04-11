@@ -10,6 +10,7 @@ from pydantic import Field
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import split_repo
 
 _BLAME_QUERY = """\
 query($owner: String!, $name: String!, $ref: String!, $path: String!) {
@@ -44,20 +45,20 @@ query($owner: String!, $name: String!, $ref: String!, $path: String!) {
     openWorldHint=True,
 ))
 async def blame(
-    owner: Annotated[str, Field(description="Repository owner.")],
-    repo: Annotated[str, Field(description="Repository name.")],
+    repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     path: Annotated[str, Field(description="File path within the repository.")],
     ref: Annotated[str, Field(description="Branch, tag, or commit SHA. Defaults to HEAD.")] = "",
     start_line: Annotated[int, Field(description="Only show blame from this line (1-based).")] = 0,
     end_line: Annotated[int, Field(description="Only show blame up to this line (inclusive).")] = 0,
 ) -> str:
     """Show git-blame for one file in a repo via GitHub's GraphQL API. Returns line ranges annotated with commit SHA, message headline, author name, and date. Supports line range filtering (start_line/end_line) to focus on specific sections. Use to understand who changed what and when — chain with search_prs to find the PR behind a blame range."""
+    owner, name = split_repo(repo)
     try:
         client = get_client()
 
         variables = {
             "owner": owner,
-            "name": repo,
+            "name": name,
             "ref": ref or "HEAD",
             "path": path,
         }
@@ -74,7 +75,7 @@ async def blame(
 
         repo_obj = data.get("data", {}).get("repository")
         if not repo_obj:
-            return f"Repository `{owner}/{repo}` not found."
+            return f"Repository `{repo}` not found."
 
         commit_obj = repo_obj.get("object")
         if not commit_obj:
@@ -103,7 +104,7 @@ async def blame(
                 f"for `{path}`."
             )
 
-        header = f"Blame for `{owner}/{repo}:{path}` (ref: {ref or 'HEAD'})"
+        header = f"Blame for `{repo}:{path}` (ref: {ref or 'HEAD'})"
         if start_line or end_line:
             header += f" [lines {start_line or 1}-{end_line or 'end'}]"
 
@@ -126,11 +127,11 @@ async def blame(
             lines.append(f"  {'':12s}  {msg}")
             lines.append("")
 
-        params = {"owner": owner, "repo": repo, "path": path, "ref": ref}
+        params = {"repo": repo, "path": path, "ref": ref}
         hints = generate_hints("blame", params, {})
         lines.append(format_hints(hints))
 
         return "\n".join(lines)
 
     except Exception as e:
-        raise ToolError(f"Error running blame for `{owner}/{repo}:{path}`: {e}")
+        raise ToolError(f"Error running blame for `{repo}:{path}`: {e}")

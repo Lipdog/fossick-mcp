@@ -13,6 +13,7 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import split_repo
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -22,8 +23,7 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def get_file(
-    owner: Annotated[str, Field(description="Repository owner.")],
-    repo: Annotated[str, Field(description="Repository name.")],
+    repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     path: Annotated[str, Field(description="File path within the repo.")],
     ref: Annotated[str, Field(description="Branch, tag, or commit SHA. Defaults to the default branch.")] = "",
     start_line: Annotated[int, Field(description="First line to show (1-indexed).")] = 0,
@@ -32,16 +32,17 @@ async def get_file(
     match_context: Annotated[int, Field(description="Context lines around each match.")] = 5,
 ) -> str:
     """Read file content from one file in a GitHub repository. Returns full file with line numbers, supports line range slicing (start_line/end_line) and substring/regex match filtering with context lines. Truncates files over 500 lines unless a range or match is specified. Use after locating a file via search_code, find_symbol, or repo_tree."""
+    owner, name = split_repo(repo)
     try:
         # Cache key includes ref for immutability
         ttl = 3600 if ref and len(ref) == 40 else 300  # SHA = long TTL
-        ck = cache_key("get_file", owner=owner, repo=repo, path=path, ref=ref or "")
+        ck = cache_key("get_file", repo=repo, path=path, ref=ref or "")
         cached = await cache.get(ck)
         if cached is not None and not start_line and not match:
             return cached
 
         client = get_client()
-        result = await client.get_contents(owner, repo, path, ref=ref)
+        result = await client.get_contents(owner, name, path, ref=ref)
 
         # Handle directory responses
         if isinstance(result, list):
@@ -63,7 +64,7 @@ async def get_file(
         total_lines = len(all_lines)
 
         # Build header
-        header = f"**{owner}/{repo}** — `{path}`"
+        header = f"**{repo}** — `{path}`"
         if ref:
             header += f" @ `{ref}`"
         header += f"  ({size:,} bytes, {total_lines} lines, sha:{sha})"
@@ -122,7 +123,7 @@ async def get_file(
                 numbered.append(f"\n... ({total_lines - 500} more lines, use start_line/end_line to read specific sections)")
             output = header + "\n\n" + "\n".join(numbered)
 
-        params = {"owner": owner, "repo": repo, "path": path}
+        params = {"repo": repo, "path": path}
         hints = generate_hints("get_file", params, result)
         output += format_hints(hints)
 
@@ -132,7 +133,7 @@ async def get_file(
 
     except Exception as e:
         raise ToolError(
-            f"Error reading `{owner}/{repo}/{path}`"
+            f"Error reading `{repo}/{path}`"
             + (f" @ `{ref}`" if ref else "")
             + f": {e}. Check the path with `repo_tree` or verify the ref with `list_tags`."
         )

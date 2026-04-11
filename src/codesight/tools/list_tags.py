@@ -10,6 +10,7 @@ from pydantic import Field
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import split_repo
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -19,55 +20,55 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def list_tags(
-    owner: Annotated[str, Field(description="Repository owner.")],
-    repo: Annotated[str, Field(description="Repository name.")],
+    repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     releases: Annotated[bool, Field(description="If true, fetch releases (with changelogs and assets) instead of bare tags.")] = False,
     page: Annotated[int, Field(description="Result page.")] = 1,
     per_page: Annotated[int, Field(description="Results per page (max 100).")] = 20,
 ) -> str:
     """List tags or releases for one repository. Default mode returns lightweight tag names with commit SHAs. Release mode (releases=true) returns full release objects including tag name, title, changelog body, publish date, and attached assets. Use to find version numbers and release history — get tag names here, then pass them to compare to diff between releases."""
+    owner, name = split_repo(repo)
     try:
         client = get_client()
 
         if releases:
-            return await _format_releases(client, owner, repo, page, per_page)
+            return await _format_releases(client, owner, name, repo, page, per_page)
         else:
-            return await _format_tags(client, owner, repo, page, per_page)
+            return await _format_tags(client, owner, name, repo, page, per_page)
 
     except Exception as e:
-        raise ToolError(f"Error listing {'releases' if releases else 'tags'} for `{owner}/{repo}`: {e}")
+        raise ToolError(f"Error listing {'releases' if releases else 'tags'} for `{repo}`: {e}")
 
 
-async def _format_tags(client, owner: str, repo: str, page: int, per_page: int) -> str:
+async def _format_tags(client, owner: str, name: str, repo: str, page: int, per_page: int) -> str:
     """Format bare tags."""
-    tags = await client.get_tags(owner, repo, page=page, per_page=per_page)
+    tags = await client.get_tags(owner, name, page=page, per_page=per_page)
 
     if not tags:
-        return f"No tags found for `{owner}/{repo}` (page {page})."
+        return f"No tags found for `{repo}` (page {page})."
 
-    lines: list[str] = [f"Tags for `{owner}/{repo}` (page {page}):"]
+    lines: list[str] = [f"Tags for `{repo}` (page {page}):"]
     lines.append("")
 
     for tag in tags:
-        name = tag.get("name", "?")
+        tag_name = tag.get("name", "?")
         sha = tag.get("commit", {}).get("sha", "?")[:10]
-        lines.append(f"  {name:30s}  {sha}")
+        lines.append(f"  {tag_name:30s}  {sha}")
 
-    params = {"owner": owner, "repo": repo, "releases": False}
+    params = {"repo": repo, "releases": False}
     hints = generate_hints("list_tags", params, {})
     lines.append(format_hints(hints))
 
     return "\n".join(lines)
 
 
-async def _format_releases(client, owner: str, repo: str, page: int, per_page: int) -> str:
+async def _format_releases(client, owner: str, name: str, repo: str, page: int, per_page: int) -> str:
     """Format releases with changelogs and assets."""
-    rels = await client.get_releases(owner, repo, page=page, per_page=per_page)
+    rels = await client.get_releases(owner, name, page=page, per_page=per_page)
 
     if not rels:
-        return f"No releases found for `{owner}/{repo}` (page {page})."
+        return f"No releases found for `{repo}` (page {page})."
 
-    lines: list[str] = [f"Releases for `{owner}/{repo}` (page {page}):"]
+    lines: list[str] = [f"Releases for `{repo}` (page {page}):"]
     lines.append("")
 
     for rel in rels:
@@ -116,7 +117,7 @@ async def _format_releases(client, owner: str, repo: str, page: int, per_page: i
 
         lines.append("")
 
-    params = {"owner": owner, "repo": repo, "releases": True}
+    params = {"repo": repo, "releases": True}
     hints = generate_hints("list_tags", params, {})
     lines.append(format_hints(hints))
 
