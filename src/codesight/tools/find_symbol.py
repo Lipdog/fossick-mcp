@@ -10,13 +10,13 @@ running a language server.
 import re
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import http_error_to_tool_error
 
 # Language-specific patterns that indicate a definition (not just a usage).
 # Each pattern should match the symbol name at a definition site.
@@ -180,4 +180,6 @@ async def find_symbol(
         return "\n".join(lines)
 
     except Exception as e:
-        raise ToolError(f"Error searching for symbol `{name}`: {e}")
+        raise http_error_to_tool_error(
+            e, tool="find_symbol", repo=repo, query=name,
+        )

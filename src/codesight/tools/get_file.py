@@ -5,7 +5,6 @@ import base64
 import re
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -13,7 +12,7 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import split_repo
+from codesight.tools._common import http_error_to_tool_error, split_repo
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -132,8 +131,6 @@ async def get_file(
         return output
 
     except Exception as e:
-        raise ToolError(
-            f"Error reading `{repo}/{path}`"
-            + (f" @ `{ref}`" if ref else "")
-            + f": {e}. Check the path with `repo_tree` or verify the ref with `list_tags`."
+        raise http_error_to_tool_error(
+            e, tool="get_file", repo=repo, path=path, ref=ref,
         )

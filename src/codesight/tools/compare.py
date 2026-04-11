@@ -3,14 +3,13 @@
 
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import split_repo
+from codesight.tools._common import http_error_to_tool_error, split_repo
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -98,4 +97,6 @@ async def compare(
         return "\n".join(lines)
 
     except Exception as e:
-        raise ToolError(f"Error comparing `{base}` -> `{head}` in `{repo}`: {e}")
+        raise http_error_to_tool_error(
+            e, tool="compare", repo=repo, base=base, head=head,
+        )

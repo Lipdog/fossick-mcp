@@ -3,13 +3,13 @@
 
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import http_error_to_tool_error
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -134,4 +134,6 @@ async def find_references(
         return "\n".join(lines)
 
     except Exception as e:
-        raise ToolError(f"Error finding references for `{symbol}` in `{repo}`: {e}")
+        raise http_error_to_tool_error(
+            e, tool="find_references", repo=repo, query=symbol,
+        )

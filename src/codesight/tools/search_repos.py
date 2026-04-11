@@ -8,7 +8,6 @@ When to use: Finding repos by topic, language, popularity, activity, or trending
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -16,6 +15,7 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import http_error_to_tool_error
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -88,4 +88,6 @@ async def search_repos(
         return output
 
     except Exception as e:
-        raise ToolError(f"Error searching repositories: {e}")
+        raise http_error_to_tool_error(
+            e, tool="search_repos", query=query,
+        )

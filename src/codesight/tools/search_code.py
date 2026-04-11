@@ -7,7 +7,6 @@ When to use: Finding code patterns, implementations, examples across repos or wi
 
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -15,6 +14,7 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
+from codesight.tools._common import http_error_to_tool_error
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -84,4 +84,6 @@ async def search_code(
         return output
 
     except Exception as e:
-        raise ToolError(f"Error searching code: {e}")
+        raise http_error_to_tool_error(
+            e, tool="search_code", repo=repo, query=query,
+        )

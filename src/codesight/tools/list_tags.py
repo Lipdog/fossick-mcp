@@ -3,14 +3,13 @@
 
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import split_repo
+from codesight.tools._common import http_error_to_tool_error, split_repo
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -36,7 +35,9 @@ async def list_tags(
             return await _format_tags(client, owner, name, repo, page, per_page)
 
     except Exception as e:
-        raise ToolError(f"Error listing {'releases' if releases else 'tags'} for `{repo}`: {e}")
+        raise http_error_to_tool_error(
+            e, tool="list_tags", repo=repo,
+        )
 
 
 async def _format_tags(client, owner: str, name: str, repo: str, page: int, per_page: int) -> str:

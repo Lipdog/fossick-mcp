@@ -4,7 +4,6 @@
 import fnmatch
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -12,7 +11,7 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import split_repo
+from codesight.tools._common import http_error_to_tool_error, split_repo
 
 # Directories to auto-filter from tree output
 _NOISE_DIRS = frozenset({
@@ -178,4 +177,6 @@ async def repo_tree(
         return output
 
     except Exception as e:
-        raise ToolError(f"Error fetching tree for `{repo}`: {e}")
+        raise http_error_to_tool_error(
+            e, tool="repo_tree", repo=repo, path=path, ref=ref,
+        )
