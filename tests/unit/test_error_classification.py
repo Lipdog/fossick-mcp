@@ -163,20 +163,6 @@ def test_404_get_file_points_at_repo_tree_and_list_tags():
     assert "list_tags" in msg
 
 
-def test_404_compare_points_at_list_tags():
-    err = http_error_to_tool_error(
-        _status_error(404),
-        tool="compare",
-        repo="acme/widgets",
-        base="v1.0.0",
-        head="v2.0.0",
-    )
-    msg = str(err)
-    assert "v1.0.0" in msg
-    assert "v2.0.0" in msg
-    assert "list_tags" in msg
-
-
 def test_404_repo_tree_with_ref_mentions_ref_and_list_tags():
     err = http_error_to_tool_error(
         _status_error(404),
@@ -188,18 +174,6 @@ def test_404_repo_tree_with_ref_mentions_ref_and_list_tags():
     assert "acme/widgets" in msg
     assert "nonexistent-branch" in msg
     assert "list_tags" in msg
-
-
-def test_404_blame_points_at_repo_tree():
-    err = http_error_to_tool_error(
-        _status_error(404),
-        tool="blame",
-        repo="acme/widgets",
-        path="src/gone.py",
-    )
-    msg = str(err)
-    assert "src/gone.py" in msg
-    assert "repo_tree" in msg
 
 
 def test_404_list_tags_says_repo_not_found():
@@ -233,35 +207,6 @@ def test_404_get_file_without_path_falls_through_to_generic():
     assert "get_file" in msg
     assert "acme/widgets" in msg
     assert "not found" in msg.lower()
-
-
-def test_404_blame_without_path_falls_through_to_generic():
-    err = http_error_to_tool_error(
-        _status_error(404), tool="blame", repo="acme/widgets",
-    )
-    msg = str(err)
-    assert "blame" in msg
-    assert "acme/widgets" in msg
-    assert "not found" in msg.lower()
-
-
-def test_404_compare_without_both_refs_falls_through_to_generic():
-    """`compare` should only use the targeted message when both refs are
-    known — partial info would produce a misleading "ref X or Y" message
-    with an empty Y."""
-    err = http_error_to_tool_error(
-        _status_error(404),
-        tool="compare",
-        repo="acme/widgets",
-        base="v1.0.0",
-        # head intentionally omitted
-    )
-    msg = str(err)
-    assert "compare" in msg
-    assert "not found" in msg.lower()
-    # Must NOT produce a half-formed message with an empty head
-    assert "or ``" not in msg
-    assert "or `\n" not in msg
 
 
 # -- 422 ---------------------------------------------------------------------
@@ -326,11 +271,11 @@ def test_unhandled_status_falls_through_with_snippet():
     the body so the model isn't blind to what GitHub said."""
     err = http_error_to_tool_error(
         _status_error(409, body="Conflict: branch already exists"),
-        tool="compare",
+        tool="get_file",
     )
     msg = str(err)
     assert "409" in msg
-    assert "compare" in msg
+    assert "get_file" in msg
     assert "Conflict: branch already exists" in msg
 
 

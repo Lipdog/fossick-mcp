@@ -1,4 +1,9 @@
-"""Hint generation engine — suggests logical next steps after each tool call."""
+"""Hint generation engine — suggests logical next steps after each tool call.
+
+Codesight v2 is discovery-focused (7 tools, no archaeology tools like
+blame/compare/search_prs/find_references). Hint rules only chain between
+discovery tools.
+"""
 
 from __future__ import annotations
 
@@ -34,9 +39,9 @@ _RULES: list[_Rule] = [
      "`search_code` — search code in the repo", 3),
     # get_file
     ("get_file", lambda p, r: True,
-     "`find_references` — find usages", 1),
+     "`find_symbol` — locate a class/function definition", 1),
     ("get_file", lambda p, r: True,
-     "`blame` — see line history", 2),
+     "`search_code` — find usage patterns for something in this file", 2),
     # repo_tree
     ("repo_tree", lambda p, r: True,
      "`get_file` — read a file from the tree", 1),
@@ -44,37 +49,19 @@ _RULES: list[_Rule] = [
      "`search_code` — search within repo", 2),
     # find_symbol
     ("find_symbol", lambda p, r: r.get("total_count", 0) > 0,
-     "`get_file` — read the definition", 1),
+     "`get_file` — read the definition with surrounding context", 1),
     ("find_symbol", lambda p, r: r.get("total_count", 0) > 0,
-     "`find_references` — find all usages", 2),
-    # find_references
-    ("find_references", lambda p, r: r.get("total_count", 0) > 0,
-     "`get_file` — inspect a reference in context", 1),
-    # search_prs
-    ("search_prs", lambda p, r: r.get("total_count", 0) > 0,
-     "`compare` — see the PR diff", 1),
-    ("search_prs", lambda p, r: r.get("total_count", 0) > 0,
-     "`get_file` — inspect changed files", 2),
-    # blame
-    ("blame", lambda p, r: True,
-     "`search_prs` — find PRs by blame author", 1),
-    ("blame", lambda p, r: True,
-     "`compare(base=<sha>^, head=<sha>)` — see what a blamed commit changed", 2),
-    # compare
-    ("compare", lambda p, r: True,
-     "`get_file` — read a changed file at head", 1),
-    ("compare", lambda p, r: True,
-     "`search_prs` — find related PRs", 2),
+     "`search_code` — find real-world usages of this symbol", 2),
     # search_packages
     ("search_packages", lambda p, r: True,
      "`search_repos` — find the source repo", 1),
     ("search_packages", lambda p, r: True,
-     "`search_code` — find where it's imported", 2),
+     "`search_code` — find where it's imported in other projects", 2),
     # list_tags
     ("list_tags", lambda p, r: True,
-     "`compare(base=<tag1>, head=<tag2>)` — diff between releases", 1),
+     "`get_file(ref=<tag>)` — read a file at a specific release", 1),
     ("list_tags", lambda p, r: True,
-     "`get_file(ref=<tag>)` — read file at a release", 2),
+     "`repo_tree(ref=<tag>)` — browse the repo layout at a specific release", 2),
 ]
 
 

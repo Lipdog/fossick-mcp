@@ -28,8 +28,6 @@ from mcp.server.fastmcp.exceptions import ToolError
 from codesight.tools._common import (
     CODE_SEARCH_QUALIFIERS,
     CODE_SEARCH_REDIRECTS,
-    ISSUE_SEARCH_QUALIFIERS,
-    ISSUE_SEARCH_REDIRECTS,
     REPO_SEARCH_QUALIFIERS,
     REPO_SEARCH_REDIRECTS,
     validate_search_query,
@@ -74,15 +72,6 @@ def test_valid_repo_search_qualifiers_pass():
         tool="search_repos",
         allowed=REPO_SEARCH_QUALIFIERS,
         redirects=REPO_SEARCH_REDIRECTS,
-    )
-
-
-def test_valid_issue_search_qualifiers_pass():
-    validate_search_query(
-        "broken build is:merged author:octocat label:bug created:>2025-01-01",
-        tool="search_prs",
-        allowed=ISSUE_SEARCH_QUALIFIERS,
-        redirects=ISSUE_SEARCH_REDIRECTS,
     )
 
 
@@ -292,47 +281,6 @@ def test_repo_search_rejects_content_and_symbol():
     assert "content:" in msg
     assert "symbol:" in msg
     assert "search_code" in msg
-
-
-def test_issue_search_rejects_stars():
-    with pytest.raises(ToolError) as exc:
-        validate_search_query(
-            "broken build stars:>1000",
-            tool="search_prs",
-            allowed=ISSUE_SEARCH_QUALIFIERS,
-            redirects=ISSUE_SEARCH_REDIRECTS,
-        )
-    msg = str(exc.value)
-    assert "stars:" in msg
-    assert "search_repos" in msg
-    assert "Not retryable" in msg
-
-
-def test_issue_search_rejects_path():
-    # PRs can't be filtered by file path via the search API; the
-    # redirect should mention that (and point at compare/include_diff).
-    with pytest.raises(ToolError) as exc:
-        validate_search_query(
-            "refactor path:src/",
-            tool="search_prs",
-            allowed=ISSUE_SEARCH_QUALIFIERS,
-            redirects=ISSUE_SEARCH_REDIRECTS,
-        )
-    msg = str(exc.value)
-    assert "path:" in msg
-
-
-def test_issue_search_rejects_symbol_with_find_symbol_redirect():
-    with pytest.raises(ToolError) as exc:
-        validate_search_query(
-            "bug symbol:MyClass",
-            tool="search_prs",
-            allowed=ISSUE_SEARCH_QUALIFIERS,
-            redirects=ISSUE_SEARCH_REDIRECTS,
-        )
-    msg = str(exc.value)
-    assert "symbol:" in msg
-    assert "find_symbol" in msg
 
 
 # -- multiple violations and edge cases -------------------------------------

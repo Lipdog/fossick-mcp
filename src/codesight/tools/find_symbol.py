@@ -230,7 +230,8 @@ async def find_symbol(
     `search_code("export function connect", repo="reduxjs/react-redux")`)
     or combine with `path:` qualifier to narrow the search.
 
-    NOT for finding usages or call-sites (use find_references).
+    NOT for finding call-sites or usage patterns — use `search_code`
+    with the symbol name and a `repo:` qualifier for that.
     """
     try:
         # The `name` is forwarded directly into a code-search query, so
@@ -346,9 +347,8 @@ async def find_symbol(
         # rather than against GitHub's 3-line text_matches.fragment.
         # Using the commit SHA from each item's html_url as `ref` so
         # the fetched content is byte-identical to what GitHub
-        # indexed. This is the same prefetch pattern search_code and
-        # find_references already use; the helpers live in
-        # tools/_common.py.
+        # indexed. This is the same prefetch pattern search_code
+        # already uses; the helpers live in tools/_common.py.
         #
         # Why 15 files and not 5: GitHub's code search ranks files by
         # relevance to the query text, not by "does this file declare
@@ -491,8 +491,8 @@ async def find_symbol(
                 f"verified definitions."
             )
             lines.append(
-                f"Consider `search_code` for broader control or "
-                f"`find_references` for usage sites if this looks wrong."
+                f"Consider `search_code` with a `repo:` qualifier for "
+                f"broader control if this looks wrong."
             )
             lines.append("")
             for item in items[:10]:
@@ -526,7 +526,7 @@ async def find_symbol(
                     # Render ripgrep-style context: 2 lines above,
                     # match line, up to 5 lines below. Mark the match
                     # line with `:` and context with `-`, same format
-                    # as search_code/find_references.
+                    # as search_code.
                     all_file_lines = d["content"].split("\n")
                     match_line_idx = d["line"] - 1  # 0-indexed
                     start = max(0, match_line_idx - 2)

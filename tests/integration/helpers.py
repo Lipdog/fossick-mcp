@@ -14,9 +14,6 @@ PINNED_REPO = "python-sdk"
 PINNED_REF = "v1.14.0"
 PINNED_REPO_FULL = f"{PINNED_OWNER}/{PINNED_REPO}"
 
-# A second tag to compare against — chosen to produce a small, realistic diff.
-PINNED_REF_HEAD = "v1.15.0"
-
 
 def text_of(result: Any) -> str:
     """Extract concatenated text from a FastMCP call_tool result.

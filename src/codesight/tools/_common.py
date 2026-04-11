@@ -8,8 +8,8 @@ from mcp.server.fastmcp.exceptions import ToolError
 
 # Qualifier allowlists per GitHub Search API endpoint.
 #
-# GitHub exposes three distinct Search APIs — code search, repository
-# search, and issues/PRs search — each with its own set of supported
+# GitHub exposes two distinct Search APIs that codesight v2 uses — code
+# search and repository search — each with its own set of supported
 # qualifiers. When a freeform query is forwarded to the wrong endpoint,
 # GitHub does NOT return an error for unknown qualifiers: it silently
 # matches them as literal content. That's the silent-failure bug the
@@ -37,17 +37,6 @@ REPO_SEARCH_QUALIFIERS: frozenset[str] = frozenset({
     "help-wanted-issues", "sponsorable",
 })
 
-#: Qualifiers supported by GitHub's issue/PR-search endpoint.
-#: https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests
-ISSUE_SEARCH_QUALIFIERS: frozenset[str] = frozenset({
-    "type", "is", "state", "author", "assignee", "mentions", "commenter",
-    "involves", "team", "label", "milestone", "project", "status", "head",
-    "base", "comments", "interactions", "reactions", "draft", "review",
-    "review-requested", "reviewed-by", "user", "org", "repo", "language",
-    "created", "updated", "closed", "merged", "archived", "no", "linked",
-    "in",
-})
-
 # Redirect hints — per-qualifier, per-source-tool — explaining where a
 # misapplied qualifier actually belongs. The keys are the forbidden
 # qualifier names; values are fragments appended to the error message so
@@ -72,20 +61,6 @@ REPO_SEARCH_REDIRECTS: dict[str, str] = {
     "extension": "extension filtering is not available in repo search — use `search_code` with `extension:FOO`",
     "content": "content filtering is not available in repo search — use `search_code` with `content:FOO`",
     "symbol": "symbol search is not available in repo search — use `search_code` with `symbol:FOO` or `find_symbol`",
-}
-
-ISSUE_SEARCH_REDIRECTS: dict[str, str] = {
-    "stars": "repository popularity is not filterable in issue/PR search — call `search_repos` first to find the target repo, then pass it to `search_prs` via `repo:`",
-    "forks": "fork counts are not filterable in issue/PR search — use `search_repos`",
-    "pushed": "repository activity is not filterable in issue/PR search — use `search_repos`",
-    "topic": "topic filtering is not available in issue/PR search — use `search_repos` to locate repos by topic first",
-    "topics": "topic filtering is not available in issue/PR search — use `search_repos` to locate repos by topic first",
-    "path": "PRs cannot be filtered by file path in the search API; inspect a PR's files with `include_diff=True` or `compare`",
-    "filename": "filename filtering is not available in issue/PR search",
-    "extension": "extension filtering is not available in issue/PR search",
-    "content": "content filtering is not available in issue/PR search",
-    "symbol": "symbol search is not available in issue/PR search — use `find_symbol`",
-    "license": "license filtering is not available in issue/PR search — use `search_repos`",
 }
 
 # Regex for extracting the qualifier name from a single token. Anchored at
@@ -223,8 +198,6 @@ def http_error_to_tool_error(
     repo: str = "",
     path: str = "",
     ref: str = "",
-    base: str = "",
-    head: str = "",
     query: str = "",
 ) -> ToolError:
     """Convert a raw httpx/network exception into an LLM-actionable ToolError.
@@ -301,25 +274,12 @@ def http_error_to_tool_error(
                     + ". Verify the path with `repo_tree` or the ref with "
                     "`list_tags`. Not retryable until the path is corrected."
                 )
-            if tool == "compare" and base and head:
-                return ToolError(
-                    f"Ref `{base}` or `{head}` does not exist in {repo_label}. "
-                    "Check available tags/branches with `list_tags`. Not "
-                    "retryable until the refs are corrected."
-                )
             if tool == "repo_tree":
                 return ToolError(
                     f"{repo_label} not found"
                     + (f" or ref `{ref}` does not exist" if ref else "")
                     + ". Verify the repo exists and the ref is valid via "
                     "`list_tags`. Not retryable until corrected."
-                )
-            if tool == "blame" and path:
-                return ToolError(
-                    f"`{path}` not found in {repo_label}"
-                    + (f" @ `{ref}`" if ref else "")
-                    + ". Verify the path with `repo_tree`. Not retryable "
-                    "until the path is corrected."
                 )
             if tool == "list_tags":
                 return ToolError(
@@ -381,13 +341,13 @@ def http_error_to_tool_error(
 
 # ---- fragment location helpers -------------------------------------------
 #
-# Shared between search_code and find_references. GitHub's Code Search
-# API returns `text_matches[].fragment` as a verbatim slice of file
-# content but does NOT emit line numbers or absolute positions. Tools
-# that consume this API can recover line numbers by prefetching the
-# actual file and locating the fragment inside it. The helpers below
-# package that pattern so multiple tools can emit ripgrep-style output
-# with consistent behavior.
+# Used by search_code (and find_symbol's tree-sitter prefetch path).
+# GitHub's Code Search API returns `text_matches[].fragment` as a
+# verbatim slice of file content but does NOT emit line numbers or
+# absolute positions. Tools that consume this API can recover line
+# numbers by prefetching the actual file and locating the fragment
+# inside it. The helpers below package that pattern so tools can emit
+# ripgrep-style output with consistent behavior.
 
 import base64  # noqa: E402
 

@@ -15,7 +15,6 @@ import httpx
 logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.github.com"
-_GRAPHQL_URL = "https://api.github.com/graphql"
 
 # Rate-limit thresholds
 _REMAINING_THRESHOLD = 5
@@ -52,7 +51,7 @@ class _RateBucket:
 
 
 class GitHubClient:
-    """Thin async wrapper around the GitHub REST and GraphQL APIs."""
+    """Thin async wrapper around the GitHub REST API."""
 
     def __init__(self, token: str) -> None:
         self._token = token
@@ -124,15 +123,6 @@ class GitHubClient:
         resp = await self._request("GET", path, params=params, headers=headers)
         return resp.json()
 
-    async def _post(
-        self,
-        path: str,
-        *,
-        json: dict[str, Any] | None = None,
-    ) -> Any:
-        resp = await self._request("POST", path, json=json)
-        return resp.json()
-
     # -- Search API -----------------------------------------------------------
 
     async def search_code(
@@ -160,22 +150,6 @@ class GitHubClient:
             params["sort"] = sort
         params["order"] = order
         return await self._get("/search/repositories", params=params)
-
-    async def search_issues(
-        self,
-        query: str,
-        *,
-        sort: str = "best match",
-        order: str = "desc",
-        page: int = 1,
-        per_page: int = 30,
-    ) -> dict[str, Any]:
-        """Search issues and pull requests."""
-        params: dict[str, Any] = {"q": query, "page": page, "per_page": per_page}
-        if sort != "best match":
-            params["sort"] = sort
-        params["order"] = order
-        return await self._get("/search/issues", params=params)
 
     # -- Repos / Contents -----------------------------------------------------
 
@@ -228,12 +202,6 @@ class GitHubClient:
             params["sha"] = sha
         return await self._get(f"/repos/{owner}/{repo}/commits", params=params)
 
-    async def get_compare(
-        self, owner: str, repo: str, base: str, head: str
-    ) -> dict[str, Any]:
-        """Compare two commits."""
-        return await self._get(f"/repos/{owner}/{repo}/compare/{base}...{head}")
-
     # -- Tags / Releases ------------------------------------------------------
 
     async def get_tags(
@@ -253,31 +221,6 @@ class GitHubClient:
             f"/repos/{owner}/{repo}/releases",
             params={"page": page, "per_page": per_page},
         )
-
-    # -- Pull Requests --------------------------------------------------------
-
-    async def get_pull(
-        self, owner: str, repo: str, number: int
-    ) -> dict[str, Any]:
-        """Get a single pull request."""
-        return await self._get(f"/repos/{owner}/{repo}/pulls/{number}")
-
-    async def get_pull_files(
-        self, owner: str, repo: str, number: int
-    ) -> list[dict[str, Any]]:
-        """List files changed in a pull request."""
-        return await self._get(f"/repos/{owner}/{repo}/pulls/{number}/files")
-
-    # -- GraphQL (blame) ------------------------------------------------------
-
-    async def graphql(
-        self, query: str, variables: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """Execute a GitHub GraphQL query."""
-        body: dict[str, Any] = {"query": query}
-        if variables:
-            body["variables"] = variables
-        return await self._post(_GRAPHQL_URL, json=body)
 
     # -- Lifecycle ------------------------------------------------------------
 

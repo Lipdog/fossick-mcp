@@ -28,7 +28,7 @@ async def list_tags(
     page: Annotated[int, Field(description="Result page.")] = 1,
     per_page: Annotated[int, Field(description="Results per page (max 100).")] = 20,
 ) -> str:
-    """List tags or releases for one repository. Default mode returns lightweight tag names with commit SHAs. Release mode (releases=true) returns full release objects including tag name, title, changelog body, publish date, and attached assets. Use to find version numbers and release history — get tag names here, then pass them to compare to diff between releases."""
+    """List tags or releases for one repository. Default mode returns lightweight tag names with commit SHAs. Release mode (releases=true) returns full release objects including tag name, title, changelog body, publish date, and attached assets. Use to check a library's freshness (is it actively maintained?), find the current version to pin against, or pick a specific release to read files at via get_file(ref=<tag>) or browse via repo_tree(ref=<tag>)."""
     owner, name = split_repo(repo)
     try:
         client = get_client()

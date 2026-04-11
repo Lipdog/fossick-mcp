@@ -26,12 +26,6 @@ The other classifier branches are NOT testable in CI integration:
   - **Network errors (httpx.RequestError)** — by definition, only happen
     when the network is broken; can't simulate without monkeypatching,
     which would defeat the point of an integration test.
-  - **blame 404** — ``blame`` uses GraphQL, which returns 200-with-empty
-    rather than a 404 status, so missing paths/refs never reach the HTTP
-    classifier at all. ``blame.py`` handles them by returning a string
-    message directly. The classifier's ``tool == "blame"`` branch is
-    still covered by the unit test against a fabricated 404, in case
-    GraphQL ever does raise an HTTPStatusError for some other reason.
 
 Each of those branches is covered by ``tests/unit/test_error_classification.py``
 with fabricated ``httpx.HTTPStatusError`` instances.
@@ -93,23 +87,6 @@ async def test_repo_tree_404_chain_hint_present():
     # in some code paths and returns a string. The error must still mention
     # the ref so the model knows what to fix.
     assert _GHOST_REF in msg or "list_tags" in msg or "not found" in msg.lower()
-
-
-# -- compare -----------------------------------------------------------------
-
-
-async def test_compare_404_chain_hint_present():
-    """A bad base ref must produce a message naming the refs and pointing
-    at ``list_tags`` — proving compare passes both ``base`` and ``head``."""
-    with pytest.raises(ToolError) as exc_info:
-        await mcp.call_tool("compare", {
-            "repo": PINNED_REPO_FULL,
-            "base": "v999.0.0",
-            "head": "v999.0.1",
-        })
-    msg = str(exc_info.value)
-    assert "v999.0.0" in msg or "v999.0.1" in msg
-    assert "list_tags" in msg
 
 
 # -- list_tags ---------------------------------------------------------------

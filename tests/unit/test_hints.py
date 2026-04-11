@@ -44,38 +44,19 @@ def test_get_file_always_returns_two_hints():
     # get_file rules are unconditional
     hints = generate_hints("get_file", params={}, result={})
     assert len(hints) == 2
-    assert "find_references" in hints[0]
-    assert "blame" in hints[1]
+    assert "find_symbol" in hints[0]
+    assert "search_code" in hints[1]
 
 
-def test_find_references_with_zero_results_returns_no_hints():
+def test_find_symbol_with_results_returns_two_hints():
     hints = generate_hints(
-        "find_references",
-        params={"symbol": "Foo", "repo": "a/b"},
-        result={"total_count": 0},
-    )
-    assert hints == []
-
-
-def test_find_references_with_results_returns_hint():
-    hints = generate_hints(
-        "find_references",
-        params={"symbol": "Foo", "repo": "a/b"},
+        "find_symbol",
+        params={"name": "FastMCP"},
         result={"total_count": 3},
     )
-    assert len(hints) == 1
-    assert "get_file" in hints[0]
-
-
-def test_search_prs_with_results_returns_two_hints():
-    hints = generate_hints(
-        "search_prs",
-        params={"repo": "a/b"},
-        result={"total_count": 2},
-    )
     assert len(hints) == 2
-    assert "compare" in hints[0]
-    assert "get_file" in hints[1]
+    assert "get_file" in hints[0]
+    assert "search_code" in hints[1]
 
 
 # -- generate_hints: bounds and edge cases ----------------------------------
@@ -106,8 +87,7 @@ def test_empty_result_does_not_crash_any_tool():
 
     tool_names = [
         "search_code", "search_repos", "get_file", "repo_tree",
-        "find_symbol", "find_references", "search_prs", "blame",
-        "compare", "list_tags", "search_packages",
+        "find_symbol", "list_tags", "search_packages",
     ]
     for name in tool_names:
         # Must not raise
@@ -132,11 +112,13 @@ def test_format_hints_empty_returns_empty_string():
 
 
 def test_format_hints_renders_markdown_section():
-    out = format_hints(["`get_file` — read a matched file", "`blame` — see history"])
+    out = format_hints(
+        ["`get_file` — read a matched file", "`find_symbol` — locate a definition"]
+    )
     # Has the suggested-next-steps header
     assert "Suggested next steps" in out
     # Each hint becomes a bullet
     assert "- `get_file` — read a matched file" in out
-    assert "- `blame` — see history" in out
+    assert "- `find_symbol` — locate a definition" in out
     # Has the horizontal rule separator
     assert "---" in out

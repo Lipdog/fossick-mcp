@@ -18,10 +18,6 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "get_file": {"repo", "path"},
     "repo_tree": {"repo"},
     "find_symbol": {"name"},
-    "find_references": {"symbol", "repo"},
-    "search_prs": set(),
-    "blame": {"repo", "path"},
-    "compare": {"repo", "base", "head"},
     "list_tags": {"repo"},
     "search_packages": {"name"},
 }
@@ -100,8 +96,6 @@ async def test_tool_required_params(tool_name: str, expected_required: set[str])
 TOOLS_WITH_COMBINED_REPO = {
     "get_file",
     "repo_tree",
-    "blame",
-    "compare",
     "list_tags",
 }
 
