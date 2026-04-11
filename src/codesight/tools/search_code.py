@@ -30,8 +30,9 @@ async def search_code(
     path: Annotated[str, Field(description="Filter by file path pattern (e.g. src/).")] = "",
     page: Annotated[int, Field(description="Page number for paginated results.")] = 1,
     per_page: Annotated[int, Field(description="Results per page (max 100).")] = 30,
+    context_lines: Annotated[int, Field(description="Max lines of code context per match (default 10).")] = 10,
 ) -> str:
-    """Search for code across all of GitHub (200M+ repos), or narrowed to one repo/org/path. Supports the full GitHub code search API: regex (/pattern/), tree-sitter symbol search (symbol:name), boolean operators (AND/OR/NOT), exact phrases, and rich qualifiers. Convenience params repo, language, path are appended as qualifiers automatically. Use this for finding code patterns, implementations, and examples — NOT for finding where a symbol is defined (use find_symbol) or finding usages (use find_references)."""
+    """Search for code across all of GitHub (200M+ repos), or narrowed to one repo/org/path. Supports the full GitHub code search API: regex (/pattern/), tree-sitter symbol search (symbol:name), boolean operators (AND/OR/NOT), exact phrases, and rich qualifiers. Convenience params repo, language, path are appended as qualifiers automatically. Use this for finding code patterns, implementations, and examples. Also useful for discovering who uses a library (search for the import/crate name across GitHub). NOT for finding where a symbol is defined (use find_symbol) or finding usages within one repo (use find_references)."""
     try:
         # Build final query by appending convenience qualifiers
         parts = [query]
@@ -53,15 +54,26 @@ async def search_code(
 
         items = result.get("items", [])
         total = result.get("total_count", 0)
+        max_lines = max(1, min(context_lines, 30))
         lines = [f"**Found {total} code results** (showing page {page})\n"]
         for item in items:
             repo_name = item.get("repository", {}).get("full_name", "")
+            repo_desc = (item.get("repository", {}).get("description") or "")[:100]
+            repo_stars = item.get("repository", {}).get("stargazers_count", 0)
             file_path = item.get("path", "")
-            lines.append(f"- `{repo_name}` — `{file_path}`")
+            html_url = item.get("html_url", "")
+
+            header = f"**{repo_name}** ({repo_stars:,}★) — `{file_path}`"
+            if repo_desc:
+                header += f"\n  {repo_desc}"
+            if html_url:
+                header += f"\n  {html_url}"
+            lines.append(header)
+
             for match in item.get("text_matches", []):
                 fragment = match.get("fragment", "").strip()
                 if fragment:
-                    for frag_line in fragment.split("\n")[:6]:
+                    for frag_line in fragment.split("\n")[:max_lines]:
                         lines.append(f"    {frag_line}")
                     lines.append("")
 

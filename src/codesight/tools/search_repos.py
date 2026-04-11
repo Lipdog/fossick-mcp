@@ -25,7 +25,7 @@ from codesight.server import mcp
     openWorldHint=True,
 ))
 async def search_repos(
-    query: Annotated[str, Field(description="Repository search query. Supports qualifiers like topic:, stars:>N, language:, pushed:>date.")] = "",
+    query: Annotated[str, Field(description="Repository search query. Keep short (1-2 terms) — AND logic means more terms = fewer results. Use topic: for ecosystem discovery. Supports qualifiers: topic:, stars:>N, language:, pushed:>date.")] = "",
     topic: Annotated[str, Field(description="Filter by topic.")] = "",
     language: Annotated[str, Field(description="Filter by programming language.")] = "",
     trending: Annotated[bool, Field(description="If true, find repos created in the last 7 days sorted by stars.")] = False,
@@ -34,7 +34,7 @@ async def search_repos(
     page: Annotated[int, Field(description="Page number.")] = 1,
     per_page: Annotated[int, Field(description="Results per page (max 100).")] = 30,
 ) -> str:
-    """Search for GitHub repositories across all of GitHub. Supports qualifiers like topic:, stars:>N, language:, pushed:>date, is:archived. Trending mode finds repos created in the last 7 days sorted by stars. Use this for discovering repositories — NOT for searching code inside repos (use search_code)."""
+    """Search for GitHub repositories across all of GitHub. Supports qualifiers like topic:, stars:>N, language:, pushed:>date, is:archived. Trending mode finds repos created in the last 7 days sorted by stars. Query tips: keep queries short (1-2 terms) — GitHub uses AND logic so every added term narrows results toward zero. Use topic: for ecosystem discovery (e.g. topic:ratatui). Use language filter instead of putting the language in the query. To find who uses a library, use search_code instead. NOT for searching code inside repos (use search_code)."""
     try:
         # Build the final query from convenience params
         parts: list[str] = []
