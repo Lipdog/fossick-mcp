@@ -58,6 +58,8 @@ _RULES: list[_Rule] = [
     # blame
     ("blame", lambda p, r: True,
      "`search_prs` — find PRs by blame author", 1),
+    ("blame", lambda p, r: True,
+     "`compare(base=<sha>^, head=<sha>)` — see what a blamed commit changed", 2),
     # compare
     ("compare", lambda p, r: True,
      "`get_file` — read a changed file at head", 1),
