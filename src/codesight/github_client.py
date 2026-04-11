@@ -63,6 +63,22 @@ class GitHubClient:
                 "X-GitHub-Api-Version": "2022-11-28",
             },
             timeout=30.0,
+            # Follow redirects so renamed/transferred repos resolve
+            # transparently. GitHub issues a 301 Moved Permanently
+            # with a `Location: https://api.github.com/...` pointing
+            # at the new owner when a repo has been transferred
+            # (e.g. encode/starlette → Kludex/starlette). Without
+            # this, every tool call against the old slug surfaces
+            # an opaque `HTTP 301 from GitHub during <tool>:
+            # {"message":"Moved Permanently","url":"..."}` error
+            # through the classifier, which is actionable only if
+            # the caller reads the JSON body and extracts the new
+            # URL — basically never. With follow_redirects=True,
+            # httpx re-issues the request against the new URL
+            # automatically and returns the final 200 response,
+            # so the caller sees the correct data from the moved
+            # repo without any awareness that a redirect happened.
+            follow_redirects=True,
         )
         self._search_bucket = _RateBucket()
         self._core_bucket = _RateBucket()
