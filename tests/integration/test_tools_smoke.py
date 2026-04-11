@@ -172,13 +172,20 @@ async def test_find_references_smoke():
 
 
 async def test_search_prs_smoke():
-    # User suspects this tool is broken — the test is the diagnostic.
+    # Assert on the enriched default-view shape: pagination frame
+    # with page X of Y, per-PR meta with state/author/stats, and
+    # the top-files-by-churn section. These prove the parallel
+    # enrichment path (get_pull + get_pull_files) actually ran.
     text = await _call("search_prs", {
         "repo": PINNED_REPO_FULL,
         "state": "closed",
         "per_page": 3,
     })
-    assert len(text) > 20
+    assert "page 1 of" in text  # explicit pagination frame
+    assert "sort=" in text  # sort label in header
+    assert "by @" in text  # enriched meta line with author
+    assert "across" in text  # "+N −M across K files" stat
+    assert "Top files by churn" in text  # enrichment ran
 
 
 async def test_search_prs_merged_state_smoke():
@@ -187,7 +194,28 @@ async def test_search_prs_merged_state_smoke():
         "state": "merged",
         "per_page": 3,
     })
-    assert len(text) > 20
+    # Merged PRs should show "merged YYYY-MM-DD" in the state line
+    # instead of "closed"/"open". This catches regressions in
+    # _format_state's merged-vs-closed discrimination.
+    assert "page 1 of" in text
+    assert "merged " in text
+    assert "branch:" in text  # enrichment surfaces the source→target
+
+
+async def test_search_prs_with_diff_smoke():
+    # include_diff=True should surface raw patch content — `@@` is
+    # the universal unified-diff hunk header marker. The default
+    # view (above) must NOT contain it.
+    text = await _call("search_prs", {
+        "repo": PINNED_REPO_FULL,
+        "state": "merged",
+        "per_page": 1,
+        "include_diff": True,
+    })
+    assert "Files changed" in text  # labeled differently in diff mode
+    assert "@@" in text, (
+        "include_diff=True should surface unified-diff hunk headers"
+    )
 
 
 # -- blame -------------------------------------------------------------------
