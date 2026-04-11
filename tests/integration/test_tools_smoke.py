@@ -95,12 +95,36 @@ async def test_repo_tree_smoke():
 
 
 async def test_find_symbol_smoke():
+    # Use MCPServer (the post-rename name) so we exercise the real
+    # definition-found path instead of the degenerate zero-results
+    # branch that FastMCP hits at HEAD. Asserts the filter-ratio
+    # header and the per-result pattern label introduced in P1.2.
+    text = await _call("find_symbol", {
+        "name": "MCPServer",
+        "repo": PINNED_REPO_FULL,
+        "language": "python",
+    })
+    assert "definition(s) for `MCPServer`" in text
+    assert "filtered from" in text
+    assert "matched pattern:" in text
+    assert "class MCPServer" in text
+
+
+async def test_find_symbol_auto_widen_smoke():
+    # Originally-failing case: `FastMCP` with language=python matches
+    # zero results at HEAD because the class was renamed to MCPServer.
+    # The auto-widen retry path should drop the language filter and
+    # surface the surviving markdown references (migration doc), with
+    # a clear warning explaining what happened.
     text = await _call("find_symbol", {
         "name": "FastMCP",
         "repo": PINNED_REPO_FULL,
+        "language": "python",
     })
-    # Loose — just proves the tool runs and returns formatted output
-    assert len(text) > 20
+    assert "matched 0 results" in text  # auto-widen warning fired
+    assert "Retried without filter" in text
+    assert "FastMCP" in text  # surviving references surfaced
+    assert "migration.md" in text
 
 
 # -- find_references ---------------------------------------------------------

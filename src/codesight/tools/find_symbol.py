@@ -23,68 +23,95 @@ from codesight.tools._common import (
     validate_search_query,
 )
 
-# Language-specific patterns that indicate a definition (not just a usage).
-# Each pattern should match the symbol name at a definition site.
-_DEFINITION_PATTERNS: dict[str, list[str]] = {
+# Language-specific patterns that indicate a definition (not just a
+# usage). Each entry is a (label, regex_template) pair: the label is
+# surfaced on each result so Claude can see *which* pattern matched
+# (e.g. `class`, `assign`, `export default function`) and weight the
+# confidence of the match accordingly.
+_DEFINITION_PATTERNS: dict[str, list[tuple[str, str]]] = {
     "python": [
-        r"(?:def|class|async\s+def)\s+{name}\b",
-        r"{name}\s*=",
+        ("class", r"class\s+{name}\b"),
+        ("def", r"(?:async\s+)?def\s+{name}\b"),
+        ("assign", r"(?:^|\n)\s*{name}\s*(?::|=)"),
     ],
     "javascript": [
-        r"(?:function|class)\s+{name}\b",
-        r"(?:const|let|var)\s+{name}\b",
-        r"(?:export\s+(?:default\s+)?(?:function|class))\s+{name}\b",
+        ("class", r"class\s+{name}\b"),
+        ("function", r"function\s+{name}\b"),
+        ("const/let/var", r"(?:const|let|var)\s+{name}\b"),
+        ("export", r"export\s+(?:default\s+)?(?:function|class)\s+{name}\b"),
     ],
     "typescript": [
-        r"(?:function|class|interface|type|enum)\s+{name}\b",
-        r"(?:const|let|var)\s+{name}\b",
-        r"(?:export\s+(?:default\s+)?(?:function|class|interface|type|enum))\s+{name}\b",
+        ("class", r"class\s+{name}\b"),
+        ("interface", r"interface\s+{name}\b"),
+        ("type", r"type\s+{name}\b"),
+        ("enum", r"enum\s+{name}\b"),
+        ("function", r"function\s+{name}\b"),
+        ("const/let/var", r"(?:const|let|var)\s+{name}\b"),
+        ("export", r"export\s+(?:default\s+)?(?:function|class|interface|type|enum)\s+{name}\b"),
     ],
     "go": [
-        r"func\s+{name}\b",
-        r"func\s+\([^)]+\)\s+{name}\b",
-        r"type\s+{name}\s+(?:struct|interface)\b",
+        ("func", r"func\s+{name}\b"),
+        ("method", r"func\s+\([^)]+\)\s+{name}\b"),
+        ("type", r"type\s+{name}\s+(?:struct|interface)\b"),
     ],
     "rust": [
-        r"(?:fn|struct|enum|trait|type|const|static)\s+{name}\b",
-        r"(?:pub\s+)?(?:fn|struct|enum|trait|type)\s+{name}\b",
+        ("fn/struct/enum/trait", r"(?:pub\s+)?(?:fn|struct|enum|trait|type|const|static)\s+{name}\b"),
     ],
     "java": [
-        r"(?:class|interface|enum)\s+{name}\b",
-        r"(?:public|private|protected)\s+.*\s+{name}\s*\(",
+        ("class/interface/enum", r"(?:class|interface|enum)\s+{name}\b"),
+        ("method", r"(?:public|private|protected)\s+.*\s+{name}\s*\("),
     ],
     "ruby": [
-        r"(?:def|class|module)\s+{name}\b",
+        ("def/class/module", r"(?:def|class|module)\s+{name}\b"),
     ],
     "c": [
-        r"(?:struct|enum|typedef)\s+{name}\b",
-        r"\w+\s+{name}\s*\(",
+        ("type", r"(?:struct|enum|typedef)\s+{name}\b"),
+        ("function", r"\w+\s+{name}\s*\("),
     ],
     "cpp": [
-        r"(?:class|struct|enum|namespace)\s+{name}\b",
-        r"\w+\s+{name}\s*\(",
+        ("class/struct/enum/namespace", r"(?:class|struct|enum|namespace)\s+{name}\b"),
+        ("function", r"\w+\s+{name}\s*\("),
     ],
 }
 
+# Generic cross-language fallback used when `language` is not set.
+# Less precise but broadly applicable — Claude sees the fallback label
+# so it can judge whether to trust the match.
+_GENERIC_DEFINITION_PATTERNS: list[tuple[str, str]] = [
+    ("keyword", r"(?:def|func|function|class|interface|type|struct|enum|trait)\s+{name}\b"),
+    ("binding", r"(?:const|let|var|val)\s+{name}\b"),
+    ("export", r"export\s+(?:default\s+)?(?:function|class)\s+{name}\b"),
+]
 
-def _is_definition(fragment: str, name: str, language: str | None) -> bool:
-    """Check if a code fragment looks like a definition of the symbol."""
-    if not language:
-        # Without language info, check common patterns across languages
-        common = [
-            rf"(?:def|func|function|class|interface|type|struct|enum|trait)\s+{re.escape(name)}\b",
-            rf"(?:const|let|var|val)\s+{re.escape(name)}\b",
-            rf"(?:export\s+(?:default\s+)?(?:function|class))\s+{re.escape(name)}\b",
-        ]
-        return any(re.search(p, fragment) for p in common)
 
-    patterns = _DEFINITION_PATTERNS.get(language.lower(), [])
-    if not patterns:
-        # Unknown language — just check if the name appears (fallback)
-        return True
+def _definition_kind(fragment: str, name: str, language: str) -> str | None:
+    """Return the label of the first definition pattern that matches
+    `fragment`, or None if no pattern matches.
 
+    The label is surfaced on each result as provenance: Claude can
+    see whether a match came from a strict `class` pattern or a
+    looser `assign` pattern and weight confidence accordingly. For
+    unknown languages with a non-empty `language`, falls back to a
+    bare name-presence check and returns "match".
+    """
     escaped = re.escape(name)
-    return any(re.search(p.format(name=escaped), fragment) for p in patterns)
+    if not language:
+        for label, template in _GENERIC_DEFINITION_PATTERNS:
+            if re.search(template.format(name=escaped), fragment):
+                return label
+        return None
+
+    patterns = _DEFINITION_PATTERNS.get(language.lower())
+    if not patterns:
+        # Unknown language — fall back to name presence. Better than
+        # nothing but tagged distinctly so the reader knows the
+        # precision is lower.
+        return "match" if name in fragment else None
+
+    for label, template in patterns:
+        if re.search(template.format(name=escaped), fragment):
+            return label
+    return None
 
 
 @mcp.tool(
@@ -121,33 +148,105 @@ async def find_symbol(
 
         client = get_client()
 
-        # Search for the symbol as content
-        parts = [name]
-        if repo:
-            parts.append(f"repo:{repo}")
-        if language:
-            parts.append(f"language:{language}")
-        if path:
-            parts.append(f"path:{path}")
+        # Build the search query. Callable so we can rebuild it for
+        # the auto-widen retry path without duplicating logic.
+        def _build_query(include_filters: bool) -> str:
+            parts = [name]
+            if repo:
+                parts.append(f"repo:{repo}")
+            if include_filters:
+                if language:
+                    parts.append(f"language:{language}")
+                if path:
+                    parts.append(f"path:{path}")
+            return " ".join(parts)
 
-        query = " ".join(parts)
+        query = _build_query(include_filters=True)
         result = await client.search_code(query, page=page, per_page=per_page)
-
         total = result.get("total_count", 0)
         items = result.get("items", [])
 
+        # Auto-widen retry: if `language` or `path` filters excluded
+        # everything, drop them once and re-query. GitHub code search
+        # indexes the default branch at HEAD only, so a renamed or
+        # filter-excluded symbol falls through silently on the first
+        # attempt. The retry surfaces whatever exists at HEAD so the
+        # caller sees the markdown/doc mention even when the Python
+        # definition is gone.
+        widen_note = ""
+        filters_were_applied = bool(language or path)
+        if total == 0 and filters_were_applied:
+            dropped: list[str] = []
+            if language:
+                dropped.append(f"language={language}")
+            if path:
+                dropped.append(f"path={path}")
+            fallback_query = _build_query(include_filters=False)
+            fallback_result = await client.search_code(
+                fallback_query, page=page, per_page=per_page,
+            )
+            fallback_total = fallback_result.get("total_count", 0)
+            if fallback_total > 0:
+                widen_note = (
+                    f"⚠️  Original query with {', '.join(dropped)} "
+                    f"matched 0 results. Retried without filter(s) — "
+                    f"showing {fallback_total} results below. "
+                    f"(GitHub code search only indexes the default "
+                    f"branch at HEAD; a symbol may have been renamed, "
+                    f"or may live in docs/configs excluded by the filter.)"
+                )
+                result = fallback_result
+                total = fallback_total
+                items = result.get("items", [])
+
         if total == 0:
+            filter_desc = []
+            if language:
+                filter_desc.append(f"language={language}")
+            if path:
+                filter_desc.append(f"path={path}")
+            filter_note = (
+                f" (with filters {', '.join(filter_desc)})"
+                if filter_desc else ""
+            )
+            # Build the chain-target suggestion lines outside the
+            # f-string since Python 3.11 doesn't allow backslashes
+            # in f-string expression parts.
+            repo_arg = f', repo="{repo}"' if repo else ""
+            search_suggestion = (
+                f'- `search_code(query="{name}"{repo_arg})` — '
+                "full-text search across all content, including "
+                "docs and configs"
+            )
+            tree_repo = repo or "..."
+            tree_suggestion = (
+                f'- `repo_tree(repo="{tree_repo}", ref="<tag>")` — '
+                "browse the tree at a specific historical ref to "
+                "find the file directly"
+            )
             return (
-                f"No results found for symbol `{name}`.\n\n"
-                "Suggestions:\n"
-                "- Check spelling\n"
-                "- Try without language filter\n"
-                "- Try a broader search with `search_code`"
+                f"No results found for symbol `{name}`"
+                f"{filter_note}.\n\n"
+                "GitHub code search only indexes the default branch "
+                "at HEAD — a symbol that was renamed, moved, or "
+                "deleted since the last index won't appear here.\n\n"
+                "Next steps:\n"
+                f"{search_suggestion}\n"
+                f"{tree_suggestion}\n"
+                "- If the symbol was renamed, try the new name "
+                "(check docs/migration.md or CHANGELOG.md)"
             )
 
         lines: list[str] = []
-        definitions: list[dict] = []
+        if widen_note:
+            lines.append(widen_note)
+            lines.append("")
 
+        # Extract definitions with their pattern labels so each result
+        # shows *which* pattern matched — the provenance signal tells
+        # the reader whether a match came from a strict `class` vs a
+        # looser `assign` pattern.
+        definitions: list[dict] = []
         for item in items:
             repo_name = item.get("repository", {}).get("full_name", "unknown")
             file_path = item.get("path", "unknown")
@@ -156,21 +255,33 @@ async def find_symbol(
 
             for match in text_matches:
                 fragment = match.get("fragment", "")
-                if _is_definition(fragment, name, language):
+                kind_label = _definition_kind(fragment, name, language)
+                if kind_label is not None:
                     definitions.append({
                         "repo": repo_name,
                         "path": file_path,
                         "url": html_url,
                         "fragment": fragment,
+                        "pattern": kind_label,
                     })
                     break  # one match per file is enough
 
         if not definitions:
-            # Fallback: show all results if no definition patterns matched
+            # Fallback: show raw content matches when no definition
+            # pattern matched. Label it clearly so the reader knows
+            # these are text-level hits, not verified definitions.
+            lang_desc = language or "(auto-detect)"
             lines.append(
-                f"Found {total} results for `{name}` but none matched "
-                f"definition patterns. Showing raw matches:\n"
+                f"Found {total} result(s) for `{name}` but none matched "
+                f"definition patterns for language={lang_desc}. "
+                f"Showing raw matches — these are text-level hits, not "
+                f"verified definitions."
             )
+            lines.append(
+                f"Consider `search_code` for broader control or "
+                f"`find_references` for usage sites if this looks wrong."
+            )
+            lines.append("")
             for item in items[:10]:
                 repo_name = item.get("repository", {}).get("full_name", "")
                 file_path = item.get("path", "")
@@ -181,13 +292,23 @@ async def find_symbol(
                         for fl in frag.split("\n")[:4]:
                             lines.append(f"    {fl}")
         else:
-            lines.append(
+            # Success: report filter ratio so the reader sees how
+            # aggressive the pattern filtering was (small ratio with
+            # a loose symbol name = probably lots of false-positive
+            # substring hits filtered out; 1-to-1 ratio = tight match).
+            header = (
                 f"Found {len(definitions)} definition(s) for `{name}` "
-                f"(out of {total} total results):\n"
+                f"(filtered from {total} content match"
+                f"{'es' if total != 1 else ''}):"
             )
+            lines.append(header)
+            lines.append("")
             for d in definitions[:10]:
-                lines.append(f"**{d['repo']}** — `{d['path']}`")
-                lines.append(f"  URL: {d['url']}")
+                lines.append(
+                    f"**{d['repo']}** — `{d['path']}` · "
+                    f"matched pattern: `{d['pattern']}`"
+                )
+                lines.append(f"  {d['url']}")
                 lines.append("  Context:")
                 for fl in d["fragment"].strip().split("\n")[:8]:
                     lines.append(f"    {fl}")
