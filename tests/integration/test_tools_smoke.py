@@ -31,13 +31,29 @@ async def _call(name: str, args: dict) -> str:
 
 
 async def test_search_code_smoke():
+    import re
+
     text = await _call("search_code", {
         "query": "FastMCP",
         "repo": PINNED_REPO_FULL,
         "per_page": 5,
     })
-    # Should mention finding results and include the repo name.
-    assert "Found" in text or "result" in text.lower()
+    # Must find results and include the repo name.
+    assert "Found" in text
+    assert PINNED_REPO_FULL in text
+    # Ripgrep-style line-number prefixes: `<N>:` for match lines or
+    # `<N>-` for context lines. At least one of these should appear
+    # for each fragment when the file-content prefetch succeeds.
+    # Regex matches 1+ digits followed by `:` or `-` then a space.
+    assert re.search(r"\s\d+[:\-]\s", text), (
+        "Expected ripgrep-style line-number prefix (e.g. '  301: ...' "
+        "or '  139- ...') in search_code output, indicating the "
+        "file-content prefetch resolved absolute line numbers"
+    )
+    # `--` separator between non-contiguous chunks in the same file
+    # (ripgrep --context-separator idiom). FastMCP appears 2+ times
+    # in the pinned README so at least one file should show it.
+    assert "\n    --\n" in text
 
 
 # -- search_repos ------------------------------------------------------------
