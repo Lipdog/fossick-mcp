@@ -10,6 +10,5 @@ wheels/
 .venv
 
 # Local AI/editor config — kept off the public repo
-CLAUDE.md
 .claude/
 .mcp.json
