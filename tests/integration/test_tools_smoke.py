@@ -149,8 +149,30 @@ async def test_compare_smoke():
         "base": PINNED_REF,
         "head": PINNED_REF_HEAD,
     })
-    # Comparing two adjacent minor releases should always yield a non-empty diff
-    assert len(text) > 20
+    # Default summary mode: consolidated Status line, Commits section,
+    # Files changed section with churn-sorted hint, and NO raw patch
+    # content (the "@@" hunk marker of a unified diff).
+    assert "Status:" in text
+    assert "**Commits**" in text
+    assert "**Files changed**" in text
+    assert "sorted by churn" in text
+    assert "@@" not in text, (
+        "Default compare mode should not include raw patch content; "
+        "patches must be opt-in via include_patches=True"
+    )
+
+
+async def test_compare_with_patches_smoke():
+    text = await _call("compare", {
+        "repo": PINNED_REPO_FULL,
+        "base": PINNED_REF,
+        "head": PINNED_REF_HEAD,
+        "include_patches": True,
+    })
+    # include_patches=True should surface raw hunk content, evidenced
+    # by at least one "@@" hunk header somewhere in the output.
+    assert "**Files changed**" in text
+    assert "@@" in text, "include_patches=True should surface raw hunk content"
 
 
 # -- list_tags ---------------------------------------------------------------
