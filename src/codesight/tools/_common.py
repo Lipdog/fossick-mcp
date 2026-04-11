@@ -82,10 +82,20 @@ def http_error_to_tool_error(
             remaining = exc.response.headers.get("X-RateLimit-Remaining", "?")
             body_lower = (exc.response.text or "").lower()
             if "rate limit" in body_lower or remaining == "0":
-                reset = exc.response.headers.get("X-RateLimit-Reset", "unknown")
+                # Prefer Retry-After (seconds) over X-RateLimit-Reset (epoch)
+                # — secondary rate limit responses set Retry-After and it's
+                # the directly actionable number for a model to wait on.
+                retry_after = exc.response.headers.get("Retry-After", "").strip()
+                if retry_after:
+                    wait_phrase = f"wait {retry_after} seconds before retrying"
+                else:
+                    reset = exc.response.headers.get(
+                        "X-RateLimit-Reset", "unknown",
+                    )
+                    wait_phrase = f"resets at epoch {reset}"
                 return ToolError(
                     f"GitHub rate limit exhausted during `{tool}` "
-                    f"(resets at epoch {reset}). Do not retry immediately — "
+                    f"({wait_phrase}). Do not retry immediately — "
                     "wait for the reset window."
                 )
             return ToolError(
@@ -134,6 +144,18 @@ def http_error_to_tool_error(
             )
 
         if status == 422:
+            if tool == "search_code":
+                return ToolError(
+                    f"GitHub rejected the query for `search_code`"
+                    + (f": `{query}`" if query else "")
+                    + ". The most common cause is that `search_code` "
+                    "requires at least one content term — a query made "
+                    "up entirely of qualifiers (e.g. just `repo:foo/bar` "
+                    "with no search terms) will 422. Other causes: "
+                    "unquoted special characters, queries longer than 256 "
+                    "characters, or an empty `repo:`/`language:` qualifier. "
+                    "Adjust the query before retrying."
+                )
             return ToolError(
                 f"GitHub rejected the query for `{tool}`"
                 + (f": `{query}`" if query else "")

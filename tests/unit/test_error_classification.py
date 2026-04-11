@@ -89,6 +89,48 @@ def test_403_with_zero_remaining_header_classifies_as_rate_limit_even_without_bo
     assert "rate limit" in str(err).lower()
 
 
+def test_403_rate_limit_prefers_retry_after_header_over_reset_epoch():
+    """``Retry-After`` is the directly actionable number — a model can
+    wait N seconds without converting from epoch. The classifier should
+    prefer it when present, even though X-RateLimit-Reset is also set."""
+    err = http_error_to_tool_error(
+        _status_error(
+            403,
+            body="You have exceeded a secondary rate limit",
+            headers={
+                "Retry-After": "60",
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": "1700000000",
+            },
+        ),
+        tool="search_code",
+    )
+    msg = str(err)
+    assert "60 seconds" in msg
+    # Epoch must NOT appear when Retry-After is available — otherwise the
+    # model gets two competing wait values and may pick the wrong one.
+    assert "1700000000" not in msg
+
+
+def test_403_rate_limit_falls_back_to_epoch_when_no_retry_after():
+    """When ``Retry-After`` is absent (primary rate limit responses often
+    omit it), fall back to the epoch from ``X-RateLimit-Reset``."""
+    err = http_error_to_tool_error(
+        _status_error(
+            403,
+            body="API rate limit exceeded",
+            headers={
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": "1700000000",
+            },
+        ),
+        tool="search_code",
+    )
+    msg = str(err)
+    assert "1700000000" in msg
+    assert "seconds before retrying" not in msg
+
+
 def test_403_without_rate_limit_signals_classifies_as_permission():
     err = http_error_to_tool_error(
         _status_error(403, body="Resource not accessible by integration"),
@@ -225,18 +267,38 @@ def test_404_compare_without_both_refs_falls_through_to_generic():
 # -- 422 ---------------------------------------------------------------------
 
 
-def test_422_explains_query_problem_and_echoes_query():
+def test_422_search_code_calls_out_missing_content_term():
+    """The most common search_code 422 in the wild is "query made entirely
+    of qualifiers" — e.g. ``repo:foo/bar`` with no actual search terms.
+    The classifier must call this out specifically since it's a different
+    fix than "fix your special characters"."""
     err = http_error_to_tool_error(
         _status_error(422),
         tool="search_code",
-        query="foo AND repo:",
+        query="repo:foo/bar",
     )
     msg = str(err)
     assert "search_code" in msg
+    assert "repo:foo/bar" in msg
+    assert "content term" in msg
+    assert "Adjust the query" in msg
+
+
+def test_422_generic_tool_falls_through_without_search_code_specific_hint():
+    """For other search tools, the generic 422 advice still applies — no
+    'content term' wording (which would be search_code-specific) but
+    still echoes the query and tells the model to fix it."""
+    err = http_error_to_tool_error(
+        _status_error(422),
+        tool="search_repos",
+        query="foo AND repo:",
+    )
+    msg = str(err)
+    assert "search_repos" in msg
     assert "foo AND repo:" in msg
     assert "rejected" in msg.lower()
-    # Must NOT recommend a tight retry — the query is broken
     assert "Adjust the query" in msg
+    assert "content term" not in msg
 
 
 # -- 5xx ---------------------------------------------------------------------
