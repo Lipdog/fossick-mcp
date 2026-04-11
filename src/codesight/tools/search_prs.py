@@ -9,7 +9,12 @@ from pydantic import Field
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import http_error_to_tool_error
+from codesight.tools._common import (
+    ISSUE_SEARCH_QUALIFIERS,
+    ISSUE_SEARCH_REDIRECTS,
+    http_error_to_tool_error,
+    validate_search_query,
+)
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -31,8 +36,20 @@ async def search_prs(
     include_diff: Annotated[bool, Field(description="Fetch changed files for each PR (slower).")] = False,
     include_comments: Annotated[bool, Field(description="Fetch full PR body and review comments (slower).")] = False,
 ) -> str:
-    """Search pull requests in one repo or across all of GitHub. Filter by state (open/closed/merged), author, label, and date range. Optionally fetch changed files (include_diff) or PR body/comments (include_comments) for each result. Use for code archaeology — finding PRs related to a change, feature, or bug. Chain with compare to see diffs or blame to trace authorship."""
+    """Search pull requests in one repo or across all of GitHub. Filter by state (open/closed/merged), author, label, and date range. Optionally fetch changed files (include_diff) or PR body/comments (include_comments) for each result. Use for code archaeology — finding PRs related to a change, feature, or bug. Chain with compare to see diffs or blame to trace authorship. IMPORTANT: this uses GitHub's issues/PR search endpoint, which does NOT support repository-level qualifiers like stars:, forks:, pushed:, topic: or file-level qualifiers like path:, filename:, content:, symbol: — use `search_repos` to locate target repos first, then scope search_prs via `repo:`."""
     try:
+        # Pre-flight: the freeform `query` is forwarded to the
+        # issues/PR search endpoint, which has its own qualifier set
+        # distinct from code-search and repo-search. Catch forbidden
+        # qualifiers before GitHub silently matches them as PR
+        # title/body content.
+        validate_search_query(
+            query,
+            tool="search_prs",
+            allowed=ISSUE_SEARCH_QUALIFIERS,
+            redirects=ISSUE_SEARCH_REDIRECTS,
+        )
+
         client = get_client()
 
         # Build the search query

@@ -1,8 +1,196 @@
 """Shared helpers for codesight tool implementations."""
 
+import re
+
 import httpx
 
 from mcp.server.fastmcp.exceptions import ToolError
+
+# Qualifier allowlists per GitHub Search API endpoint.
+#
+# GitHub exposes three distinct Search APIs — code search, repository
+# search, and issues/PRs search — each with its own set of supported
+# qualifiers. When a freeform query is forwarded to the wrong endpoint,
+# GitHub does NOT return an error for unknown qualifiers: it silently
+# matches them as literal content. That's the silent-failure bug the
+# classifier on the output side was built to prevent on *outputs*; this
+# is the symmetric protection for *inputs*.
+#
+# These sets are intentionally endpoint-specific. Sharing them across
+# tools (which was the original sin that leaked `stars:>N` from
+# search_repos into the search_code docstring) would re-introduce the
+# same bug.
+
+#: Qualifiers supported by GitHub's code-search endpoint.
+#: https://docs.github.com/en/search-github/github-code-search/understanding-github-code-search-syntax
+CODE_SEARCH_QUALIFIERS: frozenset[str] = frozenset({
+    "repo", "org", "user", "path", "language", "content", "symbol",
+    "is", "size", "in", "filename", "extension",
+})
+
+#: Qualifiers supported by GitHub's repository-search endpoint.
+#: https://docs.github.com/en/search-github/searching-on-github/searching-for-repositories
+REPO_SEARCH_QUALIFIERS: frozenset[str] = frozenset({
+    "in", "repo", "user", "org", "size", "followers", "forks", "stars",
+    "created", "pushed", "language", "topic", "topics", "license", "is",
+    "mirror", "archived", "template", "good-first-issues",
+    "help-wanted-issues", "sponsorable",
+})
+
+#: Qualifiers supported by GitHub's issue/PR-search endpoint.
+#: https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests
+ISSUE_SEARCH_QUALIFIERS: frozenset[str] = frozenset({
+    "type", "is", "state", "author", "assignee", "mentions", "commenter",
+    "involves", "team", "label", "milestone", "project", "status", "head",
+    "base", "comments", "interactions", "reactions", "draft", "review",
+    "review-requested", "reviewed-by", "user", "org", "repo", "language",
+    "created", "updated", "closed", "merged", "archived", "no", "linked",
+    "in",
+})
+
+# Redirect hints — per-qualifier, per-source-tool — explaining where a
+# misapplied qualifier actually belongs. The keys are the forbidden
+# qualifier names; values are fragments appended to the error message so
+# the model is told *which other codesight tool* to chain to instead.
+
+CODE_SEARCH_REDIRECTS: dict[str, str] = {
+    "stars": "repository popularity is not filterable in code search — use `search_repos` with `stars:>N`",
+    "pushed": "repository activity is not filterable in code search — use `search_repos` with `pushed:>DATE`",
+    "forks": "use `search_repos` with `forks:>N` (code search only supports `is:fork`)",
+    "fork": "use `is:fork` in code search (not `fork:true`)",
+    "archived": "use `is:archived` in code search (not `archived:true`)",
+    "created": "repo creation date is not filterable in code search — use `search_repos` with `created:>DATE`",
+    "updated": "use `search_repos` with `pushed:>DATE` (code search has no updated qualifier)",
+    "topic": "topic filtering is not available in code search — use `search_repos` with `topic:NAME`",
+    "topics": "topic filtering is not available in code search — use `search_repos` with `topic:NAME`",
+    "license": "license filtering is not available in code search — use `search_repos` with `license:SPDX_ID`",
+}
+
+REPO_SEARCH_REDIRECTS: dict[str, str] = {
+    "path": "file path filtering is not available in repo search — use `search_code` with `path:FOO`",
+    "filename": "filename filtering is not available in repo search — use `search_code` with `filename:FOO`",
+    "extension": "extension filtering is not available in repo search — use `search_code` with `extension:FOO`",
+    "content": "content filtering is not available in repo search — use `search_code` with `content:FOO`",
+    "symbol": "symbol search is not available in repo search — use `search_code` with `symbol:FOO` or `find_symbol`",
+}
+
+ISSUE_SEARCH_REDIRECTS: dict[str, str] = {
+    "stars": "repository popularity is not filterable in issue/PR search — call `search_repos` first to find the target repo, then pass it to `search_prs` via `repo:`",
+    "forks": "fork counts are not filterable in issue/PR search — use `search_repos`",
+    "pushed": "repository activity is not filterable in issue/PR search — use `search_repos`",
+    "topic": "topic filtering is not available in issue/PR search — use `search_repos` to locate repos by topic first",
+    "topics": "topic filtering is not available in issue/PR search — use `search_repos` to locate repos by topic first",
+    "path": "PRs cannot be filtered by file path in the search API; inspect a PR's files with `include_diff=True` or `compare`",
+    "filename": "filename filtering is not available in issue/PR search",
+    "extension": "extension filtering is not available in issue/PR search",
+    "content": "content filtering is not available in issue/PR search",
+    "symbol": "symbol search is not available in issue/PR search — use `find_symbol`",
+    "license": "license filtering is not available in issue/PR search — use `search_repos`",
+}
+
+# Regex for extracting the qualifier name from a single token. Anchored at
+# the start so we only match tokens whose *first* word is a qualifier;
+# this avoids false positives on URLs (e.g. `http://example.com`) which
+# never appear at the start of a token-split element unless the LLM
+# really dropped a raw URL into the query. A leading `-` is consumed so
+# negation (e.g. `-language:go`) validates correctly.
+_QUALIFIER_TOKEN_RE = re.compile(r"^-?([A-Za-z][A-Za-z_-]*):")
+
+# Pre-stripped substitutions: quoted strings (both "..." and '...') and
+# /.../ regex literals are replaced with spaces before qualifier
+# extraction so that qualifier-shaped text inside them is correctly
+# treated as literal content, not as a qualifier.
+_QUOTED_DOUBLE_RE = re.compile(r'"[^"]*"')
+_QUOTED_SINGLE_RE = re.compile(r"'[^']*'")
+_REGEX_LITERAL_RE = re.compile(r"/[^/\n]+/")
+
+
+def _extract_qualifier_names(query: str) -> list[str]:
+    """Return the ordered list of qualifier names used in *query*.
+
+    Strips quoted strings and /regex/ literals first so qualifier-shaped
+    text inside them is ignored. Splits on whitespace and checks each
+    token; only tokens whose *first* word is an identifier followed by a
+    colon are considered qualifiers. Deduplicated in first-seen order.
+    """
+    stripped = _QUOTED_DOUBLE_RE.sub(" ", query)
+    stripped = _QUOTED_SINGLE_RE.sub(" ", stripped)
+    stripped = _REGEX_LITERAL_RE.sub(" ", stripped)
+
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for token in stripped.split():
+        match = _QUALIFIER_TOKEN_RE.match(token)
+        if not match:
+            continue
+        name = match.group(1).lower()
+        if name in seen:
+            continue
+        seen.add(name)
+        ordered.append(name)
+    return ordered
+
+
+def validate_search_query(
+    query: str,
+    *,
+    tool: str,
+    allowed: frozenset[str],
+    redirects: dict[str, str] | None = None,
+) -> None:
+    """Raise :class:`ToolError` if *query* uses qualifiers outside *allowed*.
+
+    GitHub's search endpoints silently match unknown qualifiers as
+    literal content rather than returning an error. For example, passing
+    ``stars:>100`` to the code-search API does not filter by repository
+    popularity — it matches files whose source literally contains the
+    substring ``"stars:>100"``. The resulting response has HTTP 200, a
+    non-empty body, and completely wrong semantics. An LLM reading the
+    output has no way to tell the query was broken.
+
+    This helper catches that class of bug before the call is made. It
+    scans the freeform query portion for qualifier-shaped tokens and
+    raises a ToolError that:
+
+      1. names the invalid qualifier(s),
+      2. explains *why* they're invalid (GitHub silent matching),
+      3. for well-known mis-applications, points at the right tool (e.g.
+         ``stars:>N`` on code search → ``search_repos``),
+      4. lists the qualifiers that ARE valid for this endpoint.
+
+    The `allowed` set is endpoint-specific — code search, repo search,
+    and issue/PR search each have their own, exposed as
+    ``CODE_SEARCH_QUALIFIERS``, ``REPO_SEARCH_QUALIFIERS``, and
+    ``ISSUE_SEARCH_QUALIFIERS``. Passing the wrong set would re-enable
+    the exact bug this helper exists to prevent, so callers must choose
+    deliberately at the call site.
+    """
+    if not query:
+        return
+
+    used = _extract_qualifier_names(query)
+    violations = [name for name in used if name not in allowed]
+    if not violations:
+        return
+
+    hints = redirects or {}
+    lines = [
+        f"Invalid qualifier(s) in `{tool}` query: "
+        + ", ".join(f"`{v}:`" for v in violations)
+        + ". GitHub accepts these without error but silently matches "
+        "them as literal content, not as filters — the results you get "
+        "back will be misleading."
+    ]
+    for name in violations:
+        hint = hints.get(name)
+        if hint:
+            lines.append(f"  • `{name}:` → {hint}")
+    allowed_display = ", ".join(
+        f"`{q}:`" for q in sorted(allowed)
+    )
+    lines.append(f"Valid qualifiers for `{tool}`: {allowed_display}.")
+    lines.append("Not retryable until the query is corrected.")
+    raise ToolError("\n".join(lines))
 
 
 def split_repo(repo: str) -> tuple[str, str]:

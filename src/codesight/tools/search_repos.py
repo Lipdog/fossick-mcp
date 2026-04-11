@@ -15,7 +15,12 @@ from codesight.cache import cache, cache_key
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import http_error_to_tool_error
+from codesight.tools._common import (
+    REPO_SEARCH_QUALIFIERS,
+    REPO_SEARCH_REDIRECTS,
+    http_error_to_tool_error,
+    validate_search_query,
+)
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -25,7 +30,7 @@ from codesight.tools._common import http_error_to_tool_error
     openWorldHint=True,
 ))
 async def search_repos(
-    query: Annotated[str, Field(description="Repository search query. Keep short (1-2 terms) — AND logic means more terms = fewer results. Use topic: for ecosystem discovery. Supports qualifiers: topic:, stars:>N, language:, pushed:>date.")] = "",
+    query: Annotated[str, Field(description="Repository search query. Keep short (1-2 terms) — AND logic means more terms = fewer results. Use topic: for ecosystem discovery. Repo-search qualifiers: in:, repo:, user:, org:, size:, followers:, forks:, stars:, created:, pushed:, language:, topic:, license:, is:, mirror:, archived:, template:. File/content qualifiers (path:, filename:, extension:, content:, symbol:) are NOT supported by repo search — use `search_code` for those.")] = "",
     topic: Annotated[str, Field(description="Filter by topic.")] = "",
     language: Annotated[str, Field(description="Filter by programming language.")] = "",
     trending: Annotated[bool, Field(description="If true, find repos created in the last 7 days sorted by stars.")] = False,
@@ -34,8 +39,19 @@ async def search_repos(
     page: Annotated[int, Field(description="Page number.")] = 1,
     per_page: Annotated[int, Field(description="Results per page (max 100).")] = 30,
 ) -> str:
-    """Search for GitHub repositories across all of GitHub. Supports qualifiers like topic:, stars:>N, language:, pushed:>date, is:archived. Trending mode finds repos created in the last 7 days sorted by stars. Query tips: keep queries short (1-2 terms) — GitHub uses AND logic so every added term narrows results toward zero. Use topic: for ecosystem discovery (e.g. topic:ratatui). Use language filter instead of putting the language in the query. To find who uses a library, use search_code instead. NOT for searching code inside repos (use search_code)."""
+    """Search for GitHub repositories across all of GitHub. Supports repo-search qualifiers: in:, repo:, user:, org:, size:, followers:, forks:, stars:, created:, pushed:, language:, topic:, license:, is:archived, is:public, is:private, mirror:, archived:, template:. Trending mode finds repos created in the last 7 days sorted by stars. Query tips: keep queries short (1-2 terms) — GitHub uses AND logic so every added term narrows results toward zero. Use topic: for ecosystem discovery (e.g. topic:ratatui). Use language filter instead of putting the language in the query. To find who uses a library, use search_code instead. NOT for searching code inside repos (use search_code). IMPORTANT: repo search does NOT support file-level qualifiers like path:, filename:, extension:, content:, symbol: — GitHub silently matches them as literal content, giving misleading results with no error. For code/file queries, use `search_code`."""
     try:
+        # Pre-flight: reject qualifiers the repo-search endpoint doesn't
+        # honor. Without this, e.g. `path:src` in a repo-search query
+        # silently matches repo metadata containing the literal text
+        # rather than filtering by file path.
+        validate_search_query(
+            query,
+            tool="search_repos",
+            allowed=REPO_SEARCH_QUALIFIERS,
+            redirects=REPO_SEARCH_REDIRECTS,
+        )
+
         # Build the final query from convenience params
         parts: list[str] = []
         if query:

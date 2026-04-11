@@ -16,7 +16,12 @@ from pydantic import Field
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import http_error_to_tool_error
+from codesight.tools._common import (
+    CODE_SEARCH_QUALIFIERS,
+    CODE_SEARCH_REDIRECTS,
+    http_error_to_tool_error,
+    validate_search_query,
+)
 
 # Language-specific patterns that indicate a definition (not just a usage).
 # Each pattern should match the symbol name at a definition site.
@@ -99,6 +104,17 @@ async def find_symbol(
 ) -> str:
     """Goto-definition: find where a symbol is defined in one repo or across all of GitHub. Searches for the symbol name and filters results to likely definitions (function/class/type declarations) using language-specific patterns for Python, JS, TS, Go, Rust, Java, Ruby, C, C++. NOT for finding usages or call-sites (use find_references)."""
     try:
+        # The `name` is forwarded directly into a code-search query, so
+        # the same qualifier allowlist applies — catch an LLM dropping a
+        # `stars:>N`-style filter into the symbol name before GitHub
+        # silently matches it as literal content.
+        validate_search_query(
+            name,
+            tool="find_symbol",
+            allowed=CODE_SEARCH_QUALIFIERS,
+            redirects=CODE_SEARCH_REDIRECTS,
+        )
+
         client = get_client()
 
         # Search for the symbol as content

@@ -9,7 +9,12 @@ from pydantic import Field
 from codesight.github_client import get_client
 from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
-from codesight.tools._common import http_error_to_tool_error
+from codesight.tools._common import (
+    CODE_SEARCH_QUALIFIERS,
+    CODE_SEARCH_REDIRECTS,
+    http_error_to_tool_error,
+    validate_search_query,
+)
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -30,6 +35,17 @@ async def find_references(
 ) -> str:
     """Find all usages of a symbol within one repository (cross-repo would be too noisy). Searches for every occurrence, optionally subtracting definition sites and import statements to show only true call-sites. Results grouped by file with surrounding code context. NOT for finding where a symbol is defined (use find_symbol)."""
     try:
+        # The `symbol` value is forwarded into a code-search query, so
+        # validate it against the code-search qualifier allowlist —
+        # catches an LLM embedding forbidden qualifiers (e.g.
+        # `stars:>100`) in the symbol field.
+        validate_search_query(
+            symbol,
+            tool="find_references",
+            allowed=CODE_SEARCH_QUALIFIERS,
+            redirects=CODE_SEARCH_REDIRECTS,
+        )
+
         client = get_client()
 
         # Search for the symbol as content (all occurrences)
