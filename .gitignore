@@ -12,3 +12,9 @@ wheels/
 # Local AI/editor config — kept off the public repo
 .claude/
 .mcp.json
+
+# Reference clones — external repos we read for patterns, not vendored
+benchmarks/_reference/
+
+# Transient before/after eval runs — only the baseline itself is committed
+benchmarks/eval_results/runs/
