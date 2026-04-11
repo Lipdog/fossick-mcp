@@ -34,12 +34,16 @@ def _format_size(size: int) -> str:
     return f"{size / (1024 * 1024):.1f}MB"
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def repo_tree(
     repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     path: Annotated[str, Field(description="Subdirectory to start from. Empty = root.")] = "",

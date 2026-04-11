@@ -17,12 +17,16 @@ from codesight.tools._common import (
 )
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def search_prs(
     query: Annotated[str, Field(description="Free-text search terms (matched against PR title/body).")] = "",
     repo: Annotated[str, Field(description="Restrict to a repository (owner/repo).")] = "",

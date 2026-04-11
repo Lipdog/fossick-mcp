@@ -12,12 +12,16 @@ from codesight.server import mcp
 from codesight.tools._common import http_error_to_tool_error, split_repo
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def list_tags(
     repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     releases: Annotated[bool, Field(description="If true, fetch releases (with changelogs and assets) instead of bare tags.")] = False,

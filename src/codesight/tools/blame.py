@@ -37,12 +37,19 @@ query($owner: String!, $name: String!, $ref: String!, $path: String!) {
 """
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for the rationale on structured_output=False
+    # — summary: prevents FastMCP from wrapping our markdown in a
+    # `{"result": str}` structuredContent dict that some MCP clients
+    # pass to the model as JSON-escaped text, defeating the markdown.
+    structured_output=False,
+)
 async def blame(
     repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     path: Annotated[str, Field(description="File path within the repository.")],

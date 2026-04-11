@@ -55,12 +55,16 @@ def _format_status(status: str, ahead_by: int, behind_by: int) -> str:
     )
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def compare(
     repo: Annotated[str, Field(description="Repository in 'owner/name' format (e.g. 'modelcontextprotocol/python-sdk').")],
     base: Annotated[str, Field(description="Base ref (branch, tag, or SHA).")],

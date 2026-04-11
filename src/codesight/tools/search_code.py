@@ -26,12 +26,27 @@ from codesight.tools._common import (
 )
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # structured_output=False disables FastMCP's auto-generated
+    # `{"result": str}` wrapping. Without this, str-returning tools
+    # emit both `content[]` (the raw markdown) AND `structuredContent`
+    # (the JSON-wrapped dict). Some MCP clients — including Claude Code
+    # — display and/or pass the structuredContent form to the model,
+    # which turns our carefully formatted markdown into a JSON-escaped
+    # string with literal `\n` sequences. That defeats the whole point
+    # of our markdown format work: ripgrep-style line prefixes become
+    # harder to parse, every newline doubles in token cost, and the
+    # model has to parse a JSON wrapper before reaching the content.
+    # Unstructured output is exactly right for tools that return
+    # human-readable text — which is all of ours.
+    structured_output=False,
+)
 async def search_code(
     query: Annotated[str, Field(description="GitHub code search query. Supports regex (/pattern/), symbol:name, boolean (AND/OR/NOT), exact phrases. Code-search qualifiers: repo:, org:, user:, path:, language:, content:, symbol:, is:archived, is:fork, is:vendored, is:generated, size:, in:, filename:, extension:. Repository-level filters (stars:, pushed:, forks:, created:, topic:, license:, archived:) are NOT supported by code search — use `search_repos` for those.")],
     repo: Annotated[str, Field(description="Scope to one repository (owner/repo).")] = "",

@@ -21,12 +21,16 @@ from codesight.tools._common import (
 )
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def find_references(
     symbol: Annotated[str, Field(description="Symbol name to search for.")],
     repo: Annotated[str, Field(description="Repository (owner/repo). Required.")],

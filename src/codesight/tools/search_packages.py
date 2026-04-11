@@ -13,12 +13,16 @@ from codesight.hints import format_hints, generate_hints
 from codesight.server import mcp
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def search_packages(
     name: Annotated[str, Field(description="Package name to search for.")],
     ecosystem: Annotated[str, Field(description="Package registry: pypi or npm.")] = "pypi",

@@ -87,12 +87,16 @@ def _is_definition(fragment: str, name: str, language: str | None) -> bool:
     return any(re.search(p.format(name=escaped), fragment) for p in patterns)
 
 
-@mcp.tool(annotations=ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
-))
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True,
+    ),
+    # See search_code.py for why structured_output=False.
+    structured_output=False,
+)
 async def find_symbol(
     name: Annotated[str, Field(description="Symbol name (function, class, type, variable).")],
     repo: Annotated[str, Field(description="Scope to one repo (owner/repo). Omit for cross-repo search.")] = "",
