@@ -16,11 +16,22 @@ _RULES: list[_Rule] = [
      "`page=N` — more results available", 2),
     ("search_code", lambda p, r: r.get("total_count", 0) > 0,
      "`find_symbol` — find where it's defined", 3),
-    # search_repos
+    # search_repos — in single-query mode the top hint nudges toward
+    # multi-phrasing, because description-phrase matching is sharp but
+    # narrow: single queries routinely miss popular options that
+    # describe themselves with different wording (e.g. searching
+    # "Postgres operator" misses CloudNativePG, which says
+    # "Kubernetes-native PostgreSQL"). The nudge drops off automatically
+    # once `queries=` is used (num_queries >= 2), so the old
+    # repo_tree/search_code hints float up in multi-query mode.
+    ("search_repos",
+     lambda p, r: p.get("num_queries", 1) <= 1 and r.get("total_count", 0) > 0,
+     "`queries=[...]` — shortlisting? rerun with 2-4 phrasings; single-phrase `in:description` routinely misses popular options that describe themselves differently",
+     1),
     ("search_repos", lambda p, r: r.get("total_count", 0) > 0,
-     "`repo_tree` — explore repo structure", 1),
+     "`repo_tree` — explore repo structure", 2),
     ("search_repos", lambda p, r: r.get("total_count", 0) > 0,
-     "`search_code` — search code in the repo", 2),
+     "`search_code` — search code in the repo", 3),
     # get_file
     ("get_file", lambda p, r: True,
      "`find_references` — find usages", 1),
