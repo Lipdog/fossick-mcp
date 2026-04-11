@@ -42,6 +42,62 @@ async def search_packages(
         raise ToolError(f"Error searching {ecosystem} for `{name}`: {e}")
 
 
+# PyPI `project_urls` keys vary widely across packages (e.g. "Source",
+# "Source Code", "Repository", "Homepage", "Bug Tracker", "Documentation",
+# etc.). Iteration order isn't guaranteed, so taking the first github.com
+# URL we happen to see often surfaced a `.../issues` bug-tracker link
+# instead of the repo root. Rank keys semantically and reject URLs whose
+# path clearly points at a GitHub sub-page (issues, pulls, wiki, …).
+_PREFERRED_PROJECT_URL_KEYS = (
+    "source",
+    "source code",
+    "sourcecode",
+    "repository",
+    "repo",
+    "code",
+    "github",
+    "homepage",
+    "home page",
+    "home",
+)
+
+_GITHUB_SUBPAGE_FRAGMENTS = (
+    "/issues",
+    "/pulls",
+    "/pull/",
+    "/discussions",
+    "/security",
+    "/actions",
+    "/wiki",
+    "/projects",
+    "/releases",
+)
+
+
+def _is_github_repo_url(url: str) -> bool:
+    if not url or "github.com" not in url.lower():
+        return False
+    lower = url.lower()
+    return not any(frag in lower for frag in _GITHUB_SUBPAGE_FRAGMENTS)
+
+
+def _pick_github_repo_url(project_urls: dict, homepage: str) -> str:
+    # First pass: preferred semantic keys (case-insensitive).
+    normalized = {k.lower(): v for k, v in project_urls.items() if v}
+    for pref in _PREFERRED_PROJECT_URL_KEYS:
+        url = normalized.get(pref, "")
+        if _is_github_repo_url(url):
+            return url
+    # Second pass: any project_urls entry that isn't a sub-page.
+    for url in project_urls.values():
+        if _is_github_repo_url(url):
+            return url
+    # Third pass: the top-level home_page field.
+    if _is_github_repo_url(homepage):
+        return homepage
+    return ""
+
+
 async def _search_pypi(name: str) -> str:
     """Look up a package on PyPI."""
     async with httpx.AsyncClient(timeout=15.0) as http:
@@ -83,14 +139,7 @@ async def _search_pypi(name: str) -> str:
         homepage = info.get("home_page", "") or ""
         project_urls = info.get("project_urls") or {}
 
-        # Find a GitHub URL
-        github_url = ""
-        for _key, url in project_urls.items():
-            if url and "github.com" in url.lower():
-                github_url = url
-                break
-        if not github_url and homepage and "github.com" in homepage.lower():
-            github_url = homepage
+        github_url = _pick_github_repo_url(project_urls, homepage)
 
         lines: list[str] = [f"**{pkg_name}** v{version} (PyPI)"]
         if summary:
