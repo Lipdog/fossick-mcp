@@ -6,6 +6,7 @@ When to use: Finding repos by topic, language, popularity, activity, or trending
 
 
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
@@ -24,6 +25,33 @@ from codesight.tools._common import (
 )
 
 
+# Regex for detecting a qualifier by name. Mirrors the validator's
+# token-detection shape but restricted to a single qualifier — we
+# strip quoted/regex-literal content first so a qualifier-shaped
+# token inside a literal is ignored.
+_QUOTED_DOUBLE_RE = re.compile(r'"[^"]*"')
+_QUOTED_SINGLE_RE = re.compile(r"'[^']*'")
+_REGEX_LITERAL_RE = re.compile(r"/[^/\n]+/")
+
+
+def _has_qualifier(query: str, qualifier: str) -> bool:
+    """True if *query* contains a `<qualifier>:` token outside quotes/regex.
+
+    Case-insensitive. Used to detect whether the caller has already
+    specified something like `fork:` in their query so we don't
+    override their explicit choice with a default.
+    """
+    if not query:
+        return False
+    stripped = _QUOTED_DOUBLE_RE.sub(" ", query)
+    stripped = _QUOTED_SINGLE_RE.sub(" ", stripped)
+    stripped = _REGEX_LITERAL_RE.sub(" ", stripped)
+    pattern = re.compile(
+        rf"(?:^|\s)-?{re.escape(qualifier)}:", re.IGNORECASE,
+    )
+    return bool(pattern.search(stripped))
+
+
 def _build_full_query(
     base: str, topic: str, language: str, trending: bool,
 ) -> str:
@@ -33,6 +61,15 @@ def _build_full_query(
     qualifiers to each sub-query — in multi-query mode, they apply
     uniformly across every phrasing so filters like `language:python`
     behave consistently regardless of which phrasing matched.
+
+    Fork filter: if the caller hasn't specified a `fork:` preference
+    anywhere in their query, `fork:false` is appended automatically.
+    GitHub includes forks in repo-search results by default, which
+    pollutes discovery shortlists with zero-star clones of the real
+    target (the live Postgres shortlisting test surfaced 4+ forks of
+    zalando/postgres-operator). Callers who specifically want forks
+    can opt in with `fork:true` or `fork:only`, which we detect and
+    leave alone.
     """
     parts: list[str] = []
     if base:
@@ -46,7 +83,79 @@ def _build_full_query(
             datetime.now(timezone.utc) - timedelta(days=7)
         ).strftime("%Y-%m-%d")
         parts.append(f"created:>{seven_days_ago}")
-    return " ".join(parts) if parts else "stars:>1000"
+
+    assembled = " ".join(parts) if parts else "stars:>1000"
+    if not _has_qualifier(assembled, "fork"):
+        assembled = f"{assembled} fork:false"
+    return assembled
+
+
+def _partition_by_tier(
+    ranked: list[dict[str, Any]], num_queries: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split a flat ranked list into three tiers by match count.
+
+    Tier definitions, for a multi-query run with N queries:
+
+      - **robust**: match_count == N (every phrasing agrees)
+      - **majority**: 1 < match_count < N (most but not all phrasings)
+      - **fragile**: match_count == 1 (exactly one phrasing surfaced
+        this repo — would have been missed by a single-query search)
+
+    Input must already be sorted by (match_count desc, stars desc);
+    _merge_subquery_results produces that order. Within each tier
+    the existing order is preserved, so the fragile tier ends up
+    sorted by stars descending automatically — the high-star
+    phrase-fragile finds (the blind-spot catches) land at the top of
+    the fragile section.
+    """
+    robust: list[dict[str, Any]] = []
+    majority: list[dict[str, Any]] = []
+    fragile: list[dict[str, Any]] = []
+    for entry in ranked:
+        mc = len(entry["matched_by"])
+        if mc >= num_queries:
+            robust.append(entry)
+        elif mc > 1:
+            majority.append(entry)
+        else:
+            fragile.append(entry)
+    return robust, majority, fragile
+
+
+def _phrase_fragile_alerts(
+    robust: list[dict[str, Any]],
+    fragile: list[dict[str, Any]],
+    *,
+    fallback_threshold: int = 1000,
+) -> list[dict[str, Any]]:
+    """Return phrase-fragile entries whose stars warrant a call-out.
+
+    The "would have been missed" alert fires for phrase-fragile repos
+    with star counts at or above the lowest-starred repo in the
+    robust tier — i.e., repos that would have been in the top tier
+    by popularity alone if any of the other phrasings had surfaced
+    them. If the robust tier is empty (nothing matched every
+    phrasing), fall back to an absolute threshold of
+    ``fallback_threshold`` stars.
+
+    This is the salience fix: even a caller who reads only the
+    header alert line sees the specific repos the multi-query merge
+    saved from invisibility.
+    """
+    if not fragile:
+        return []
+    if robust:
+        threshold = min(
+            (e["item"].get("stargazers_count", 0) for e in robust),
+            default=fallback_threshold,
+        )
+    else:
+        threshold = fallback_threshold
+    return [
+        e for e in fragile
+        if e["item"].get("stargazers_count", 0) >= threshold
+    ]
 
 
 def _merge_subquery_results(
@@ -294,32 +403,113 @@ async def search_repos(
         ranked = _merge_subquery_results(query_labels, sub_results)
         unique_count = len(ranked)
 
-        # Output header: single-query mode keeps the legacy "Found N
-        # repositories" wording (aligns with smoke-test assertions and
-        # existing callers); multi-query mode swaps to "Found N unique
-        # repositories (union of K queries)" so the merge behavior is
-        # obvious in the rendered output.
+        lines: list[str] = []
+
         if num_queries > 1:
+            # Multi-query mode: cluster into three match-count tiers
+            # so the reader can distinguish "every phrasing agrees"
+            # (high confidence) from "only one phrasing caught this"
+            # (phrase-fragile — the blind-spot catches). A flat
+            # sorted list buries the best signals; tiered rendering
+            # makes them unmissable.
             header_line = (
                 f"**Found {unique_count} unique repositories** "
                 f"(union of {num_queries} queries, showing page {page})"
             )
-        else:
-            legacy_total = sub_results[0].get("total_count", 0)
-            header_line = (
-                f"**Found {legacy_total} repositories** (showing page {page})"
+            lines.append(header_line)
+
+            robust, majority, fragile = _partition_by_tier(
+                ranked, num_queries,
             )
 
-        lines: list[str] = [header_line, ""]
-        for entry in ranked:
-            _format_repo(
-                entry["item"],
-                lines,
-                matched_by=(
-                    entry["matched_by"] if num_queries > 1 else None
-                ),
-                total_queries=num_queries,
+            # Alert line: phrase-fragile repos whose stars meet or
+            # exceed the robust tier's floor. The CloudNativePG case
+            # (8.4k stars, matched 1/3, would have been buried at
+            # position 5 in a flat list) is exactly what this alert
+            # surfaces above the fold so no reader can miss it.
+            alerts = _phrase_fragile_alerts(robust, fragile)
+            if alerts:
+                lines.append("")
+                alert_names = ", ".join(
+                    f"{e['item'].get('full_name', '?')} "
+                    f"({e['item'].get('stargazers_count', 0):,}★)"
+                    for e in alerts
+                )
+                lines.append(
+                    "**Phrase-fragile high-star finds** "
+                    "(matched by only one phrasing — would have been "
+                    "missed by a single-query search): "
+                    + alert_names
+                )
+
+            # Tier 1 — robust (all phrasings agree)
+            if robust:
+                lines.append("")
+                lines.append(
+                    f"## Matched by all {num_queries} queries "
+                    f"(high confidence: {len(robust)} result"
+                    f"{'s' if len(robust) != 1 else ''})"
+                )
+                lines.append("")
+                for entry in robust:
+                    _format_repo(
+                        entry["item"],
+                        lines,
+                        matched_by=entry["matched_by"],
+                        total_queries=num_queries,
+                    )
+
+            # Tier 2 — majority (most but not all phrasings)
+            if majority:
+                lines.append(
+                    f"## Matched by most queries "
+                    f"(K/{num_queries}: {len(majority)} result"
+                    f"{'s' if len(majority) != 1 else ''})"
+                )
+                lines.append("")
+                for entry in majority:
+                    _format_repo(
+                        entry["item"],
+                        lines,
+                        matched_by=entry["matched_by"],
+                        total_queries=num_queries,
+                    )
+
+            # Tier 3 — fragile (exactly one phrasing matched)
+            if fragile:
+                lines.append(
+                    f"## Phrase-fragile finds "
+                    f"(matched by only 1/{num_queries} — "
+                    f"{len(fragile)} result"
+                    f"{'s' if len(fragile) != 1 else ''}; "
+                    "scan for high-star entries that would have been "
+                    "missed by a single-query search)"
+                )
+                lines.append("")
+                for entry in fragile:
+                    _format_repo(
+                        entry["item"],
+                        lines,
+                        matched_by=entry["matched_by"],
+                        total_queries=num_queries,
+                    )
+        else:
+            # Single-query mode: unchanged legacy output. Flat list,
+            # "Found N repositories" wording, no tier clustering.
+            legacy_total = sub_results[0].get("total_count", 0)
+            header_line = (
+                f"**Found {legacy_total} repositories** "
+                f"(showing page {page})"
             )
+            lines.append(header_line)
+            lines.append("")
+            for entry in ranked:
+                _format_repo(
+                    entry["item"],
+                    lines,
+                    matched_by=None,
+                    total_queries=num_queries,
+                )
 
         # Hint params carry num_queries so the multi-query nudge rule
         # in hints.py fires only in single-query mode.

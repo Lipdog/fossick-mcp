@@ -24,8 +24,12 @@ behaviorally distinct.
 """
 
 from codesight.tools.search_repos import (
+    _build_full_query,
     _format_repo,
+    _has_qualifier,
     _merge_subquery_results,
+    _partition_by_tier,
+    _phrase_fragile_alerts,
 )
 
 
@@ -308,3 +312,192 @@ def test_zero_result_single_query_does_not_nudge():
         result={"total_count": 0},
     )
     assert hints == []
+
+
+# -- fork filter: auto-append fork:false unless caller specified ------------
+
+
+def test_has_qualifier_detects_plain_token():
+    assert _has_qualifier("foo fork:false", "fork") is True
+    assert _has_qualifier("foo bar", "fork") is False
+
+
+def test_has_qualifier_is_case_insensitive():
+    assert _has_qualifier("Fork:true", "fork") is True
+    assert _has_qualifier("FORK:only", "fork") is True
+
+
+def test_has_qualifier_ignores_qualifier_inside_quotes():
+    # A quoted substring containing `fork:` is literal content, not
+    # a qualifier — the validator already teaches this behavior on
+    # the input side, the fork-filter helper mirrors it.
+    assert _has_qualifier('foo "fork:true is a common example"', "fork") is False
+
+
+def test_has_qualifier_ignores_qualifier_inside_regex_literal():
+    assert _has_qualifier("/fork:\\w+/", "fork") is False
+
+
+def test_has_qualifier_detects_negation_prefix():
+    # `-fork:true` is still a fork qualifier; don't override it.
+    assert _has_qualifier("foo -fork:true", "fork") is True
+
+
+def test_has_qualifier_does_not_false_match_substring():
+    # A word that happens to end in "fork" (like "pitchfork:") must
+    # not trip the fork detector.
+    assert _has_qualifier("pitchfork:handle", "fork") is False
+
+
+def test_build_full_query_auto_appends_fork_false():
+    # The canonical fix — GitHub search includes forks by default,
+    # which pollutes discovery shortlists with zero-star clones. The
+    # builder appends `fork:false` when the caller hasn't specified
+    # a preference.
+    assembled = _build_full_query(
+        "topic:mcp", topic="", language="python", trending=False,
+    )
+    assert "fork:false" in assembled
+    assert "topic:mcp" in assembled
+    assert "language:python" in assembled
+
+
+def test_build_full_query_preserves_caller_fork_preference():
+    # If the caller explicitly wants forks (e.g. researching a
+    # popular repo's ecosystem), don't override their choice.
+    assembled = _build_full_query(
+        "topic:mcp fork:only", topic="", language="", trending=False,
+    )
+    assert "fork:only" in assembled
+    assert "fork:false" not in assembled
+
+
+def test_build_full_query_preserves_fork_true():
+    assembled = _build_full_query(
+        "topic:mcp fork:true", topic="", language="", trending=False,
+    )
+    assert "fork:true" in assembled
+    assert "fork:false" not in assembled
+
+
+def test_build_full_query_default_fallback_still_gets_fork_filter():
+    # When no query is supplied at all, the builder falls back to
+    # "stars:>1000" — that fallback should also get fork:false
+    # appended so the default behavior is clean.
+    assembled = _build_full_query(
+        "", topic="", language="", trending=False,
+    )
+    assert "stars:>1000" in assembled
+    assert "fork:false" in assembled
+
+
+# -- tier partitioning ------------------------------------------------------
+
+
+def test_partition_by_tier_three_queries():
+    # Three queries produces three distinct tiers by match count.
+    ranked = [
+        {"item": _repo("all/three", stars=1000), "matched_by": ["a", "b", "c"]},
+        {"item": _repo("two/three", stars=800), "matched_by": ["a", "b"]},
+        {"item": _repo("one/three", stars=5000), "matched_by": ["b"]},
+    ]
+    robust, majority, fragile = _partition_by_tier(ranked, num_queries=3)
+    assert [e["item"]["full_name"] for e in robust] == ["all/three"]
+    assert [e["item"]["full_name"] for e in majority] == ["two/three"]
+    assert [e["item"]["full_name"] for e in fragile] == ["one/three"]
+
+
+def test_partition_by_tier_two_queries_has_no_majority():
+    # N=2 has no valid "majority" band (1 < k < 2 has no integer),
+    # so a 2-query run produces robust (2/2) and fragile (1/2) only.
+    ranked = [
+        {"item": _repo("both/match", stars=100), "matched_by": ["a", "b"]},
+        {"item": _repo("one/match", stars=500), "matched_by": ["a"]},
+    ]
+    robust, majority, fragile = _partition_by_tier(ranked, num_queries=2)
+    assert len(robust) == 1
+    assert majority == []
+    assert len(fragile) == 1
+
+
+def test_partition_preserves_input_order_within_tier():
+    # The merge helper emits a flat list sorted by (match_count desc,
+    # stars desc). Partition must preserve that within-tier order so
+    # the fragile tier is already stars-desc by inheritance.
+    ranked = [
+        {"item": _repo("fragile/high", stars=8000), "matched_by": ["a"]},
+        {"item": _repo("fragile/mid", stars=300), "matched_by": ["a"]},
+        {"item": _repo("fragile/low", stars=10), "matched_by": ["a"]},
+    ]
+    _robust, _majority, fragile = _partition_by_tier(ranked, num_queries=3)
+    names = [e["item"]["full_name"] for e in fragile]
+    assert names == ["fragile/high", "fragile/mid", "fragile/low"]
+
+
+def test_partition_empty_input_yields_empty_tiers():
+    robust, majority, fragile = _partition_by_tier([], num_queries=3)
+    assert robust == [] and majority == [] and fragile == []
+
+
+# -- phrase-fragile high-star alert -----------------------------------------
+
+
+def test_phrase_fragile_alerts_flags_high_star_fragile_over_robust_floor():
+    # The CloudNativePG case: fragile 1/3 with 8400 stars above a
+    # robust tier whose lowest entry has 5100 stars — must be alerted.
+    robust = [
+        {"item": _repo("robust/a", stars=5100), "matched_by": ["q1", "q2", "q3"]},
+        {"item": _repo("robust/b", stars=6000), "matched_by": ["q1", "q2", "q3"]},
+    ]
+    fragile = [
+        {"item": _repo("cloudnative-pg/cloudnative-pg", stars=8400), "matched_by": ["q2"]},
+        {"item": _repo("tiny/demo", stars=50), "matched_by": ["q2"]},
+    ]
+    alerts = _phrase_fragile_alerts(robust, fragile)
+    names = [e["item"]["full_name"] for e in alerts]
+    assert "cloudnative-pg/cloudnative-pg" in names
+    assert "tiny/demo" not in names
+
+
+def test_phrase_fragile_alerts_skips_fragile_below_robust_floor():
+    robust = [
+        {"item": _repo("robust/a", stars=10_000), "matched_by": ["q1", "q2"]},
+    ]
+    fragile = [
+        {"item": _repo("fragile/small", stars=500), "matched_by": ["q2"]},
+    ]
+    assert _phrase_fragile_alerts(robust, fragile) == []
+
+
+def test_phrase_fragile_alerts_uses_fallback_threshold_when_no_robust():
+    # When the robust tier is empty (no repo was matched by every
+    # phrasing), the alert falls back to an absolute star threshold.
+    robust: list[dict] = []
+    fragile = [
+        {"item": _repo("popular/fragile", stars=1500), "matched_by": ["q1"]},
+        {"item": _repo("noise/fragile", stars=50), "matched_by": ["q1"]},
+    ]
+    alerts = _phrase_fragile_alerts(robust, fragile, fallback_threshold=1000)
+    names = [e["item"]["full_name"] for e in alerts]
+    assert names == ["popular/fragile"]
+
+
+def test_phrase_fragile_alerts_empty_fragile_returns_empty():
+    robust = [
+        {"item": _repo("robust/a", stars=5000), "matched_by": ["q1", "q2"]},
+    ]
+    assert _phrase_fragile_alerts(robust, []) == []
+
+
+def test_phrase_fragile_alerts_equality_at_threshold_included():
+    # A fragile repo with stars exactly equal to the robust floor
+    # still gets flagged — the threshold is inclusive.
+    robust = [
+        {"item": _repo("robust/a", stars=1000), "matched_by": ["q1", "q2"]},
+    ]
+    fragile = [
+        {"item": _repo("fragile/match", stars=1000), "matched_by": ["q1"]},
+    ]
+    alerts = _phrase_fragile_alerts(robust, fragile)
+    assert len(alerts) == 1
+    assert alerts[0]["item"]["full_name"] == "fragile/match"
