@@ -95,10 +95,13 @@ async def test_repo_tree_smoke():
 
 
 async def test_find_symbol_smoke():
+    import re
+
     # Use MCPServer (the post-rename name) so we exercise the real
     # definition-found path instead of the degenerate zero-results
     # branch that FastMCP hits at HEAD. Asserts the filter-ratio
-    # header and the per-result pattern label introduced in P1.2.
+    # header, the per-result pattern label, and the tree-sitter path
+    # surfacing real absolute line numbers.
     text = await _call("find_symbol", {
         "name": "MCPServer",
         "repo": PINNED_REPO_FULL,
@@ -106,8 +109,20 @@ async def test_find_symbol_smoke():
     })
     assert "definition(s) for `MCPServer`" in text
     assert "filtered from" in text
-    assert "matched pattern:" in text
+    assert "matched pattern: `class`" in text
     assert "class MCPServer" in text
+    # Tree-sitter success path surfaces absolute line numbers inline:
+    # `(L<n>)` in the header and `<n>:` ripgrep markers in the context.
+    # Both markers prove we went through the tree-sitter branch, not
+    # the regex-fragment fallback which has no line numbers.
+    assert re.search(r"\(L\d+\)", text), (
+        "Expected `(L<n>)` line marker in header, indicating the "
+        "tree-sitter path resolved an absolute line number"
+    )
+    assert re.search(r"\s\d+[:\-]\s", text), (
+        "Expected ripgrep-style `<n>: ` / `<n>- ` prefix in the "
+        "context block, indicating tree-sitter context rendering"
+    )
 
 
 async def test_find_symbol_auto_widen_smoke():
