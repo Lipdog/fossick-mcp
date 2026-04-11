@@ -129,7 +129,15 @@ async def test_blame_smoke():
         "path": "README.md",
         "ref": PINNED_REF,
     })
-    assert len(text) > 20
+    # SHA-grouped format: summary line with commit/range/line totals,
+    # per-commit "Lines:" prefix, and at least one known commit from
+    # the pinned v1.14.0 README (Justin Spahr-Summers authored the
+    # "Update README title" commit that owns line 1).
+    assert "commits touched" in text
+    assert "ranges across" in text
+    assert "blamed lines" in text
+    assert "Lines:" in text
+    assert "Justin Spahr-Summers" in text
 
 
 # -- compare -----------------------------------------------------------------

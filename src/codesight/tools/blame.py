@@ -103,27 +103,75 @@ async def blame(
                 f"for `{path}`."
             )
 
-        header = f"Blame for `{repo}:{path}` (ref: {ref or 'HEAD'})"
-        if start_line or end_line:
-            header += f" [lines {start_line or 1}-{end_line or 'end'}]"
-
-        lines: list[str] = [header, ""]
-
+        # Group ranges by commit SHA so each commit's metadata (author,
+        # date, message) appears once with its line ranges listed under
+        # it, instead of being duplicated per range. GraphQL blame
+        # returns a distinct range every time authorship flips between
+        # consecutive lines, so non-contiguous commits used to repeat
+        # their SHA/date/author/message ~10× in the old flat format.
+        # Compression on real READMEs is ~8-10×. Ordering is by first
+        # line touched so output reads top-to-bottom of the file (the
+        # natural `git blame` convention). Python 3.7+ dicts preserve
+        # insertion order — no need for OrderedDict.
+        grouped: dict[str, dict] = {}
         for r in ranges:
             sl = r["startingLine"]
             el = r["endingLine"]
             commit = r.get("commit", {})
             sha = commit.get("oid", "?")[:10]
-            msg = commit.get("messageHeadline", "")
-            author_info = commit.get("author", {})
-            author_name = author_info.get("name", "unknown")
-            date = author_info.get("date", "")
-            if date and "T" in date:
-                date = date.split("T")[0]
+            if sha not in grouped:
+                author_info = commit.get("author", {})
+                date = author_info.get("date", "")
+                if date and "T" in date:
+                    date = date.split("T")[0]
+                grouped[sha] = {
+                    "author": author_info.get("name", "unknown"),
+                    "date": date,
+                    "message": commit.get("messageHeadline", ""),
+                    "ranges": [],
+                    "first_line": sl,
+                    "line_count": 0,
+                }
+            grouped[sha]["ranges"].append((sl, el))
+            grouped[sha]["line_count"] += (el - sl + 1)
 
-            line_range = f"L{sl}" if sl == el else f"L{sl}-L{el}"
-            lines.append(f"  {line_range:12s}  {sha}  {date}  {author_name}")
-            lines.append(f"  {'':12s}  {msg}")
+        # Sort by first line ascending — natural reading order.
+        sorted_commits = sorted(
+            grouped.items(), key=lambda kv: kv[1]["first_line"],
+        )
+
+        total_commits = len(grouped)
+        total_ranges = sum(len(g["ranges"]) for g in grouped.values())
+        total_lines = sum(g["line_count"] for g in grouped.values())
+
+        header = f"Blame for `{repo}:{path}` (ref: {ref or 'HEAD'})"
+        if start_line or end_line:
+            header += f" [lines {start_line or 1}-{end_line or 'end'}]"
+
+        range_word = "range" if total_ranges == 1 else "ranges"
+        line_word = "line" if total_lines == 1 else "lines"
+        commit_word = "commit" if total_commits == 1 else "commits"
+        lines: list[str] = [
+            header,
+            f"{total_commits} {commit_word} touched {total_ranges} "
+            f"{range_word} across {total_lines} blamed {line_word}.",
+            "",
+        ]
+
+        for sha, info in sorted_commits:
+            range_strs = [
+                f"L{sl}" if sl == el else f"L{sl}-L{el}"
+                for sl, el in info["ranges"]
+            ]
+            owned = info["line_count"]
+            own_word = "line" if owned == 1 else "lines"
+            lines.append(
+                f"**{sha}** {info['author']} · {info['date']} · "
+                f"{owned} {own_word}"
+            )
+            if info["message"]:
+                lines.append(f"  {info['message']}")
+            lines.append(f"  Lines: {', '.join(range_strs)}")
             lines.append("")
 
         params = {"repo": repo, "path": path, "ref": ref}
