@@ -107,11 +107,26 @@ async def test_find_symbol_smoke():
 
 
 async def test_find_references_smoke():
+    import re
+
     text = await _call("find_references", {
-        "symbol": "FastMCP",
+        "symbol": "MCPServer",
         "repo": PINNED_REPO_FULL,
+        "language": "python",
+        "exclude_definitions": False,
     })
-    assert len(text) > 20
+    # MCPServer is the post-rename class name and has many usages,
+    # so this should hit the real per-file rendering path rather
+    # than the "No references found" degenerate case.
+    assert "References to `MCPServer`" in text
+    assert "file(s)" in text
+    # Ripgrep-style line-number prefix from the file-content
+    # prefetch: `<N>:` for match lines or `<N>-` for context lines.
+    assert re.search(r"\s\d+[:\-]\s", text), (
+        "Expected ripgrep-style line-number prefix in "
+        "find_references output, indicating the file-content "
+        "prefetch resolved absolute line numbers"
+    )
 
 
 # -- search_prs --------------------------------------------------------------

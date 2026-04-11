@@ -377,3 +377,89 @@ def http_error_to_tool_error(
         + f": {exc!r}. Likely not retryable unless this is a transient "
         "network issue."
     )
+
+
+# ---- fragment location helpers -------------------------------------------
+#
+# Shared between search_code and find_references. GitHub's Code Search
+# API returns `text_matches[].fragment` as a verbatim slice of file
+# content but does NOT emit line numbers or absolute positions. Tools
+# that consume this API can recover line numbers by prefetching the
+# actual file and locating the fragment inside it. The helpers below
+# package that pattern so multiple tools can emit ripgrep-style output
+# with consistent behavior.
+
+import base64  # noqa: E402
+
+_BLOB_SHA_RE = re.compile(r"/blob/([0-9a-f]{40})/")
+
+
+def extract_commit_sha(html_url: str) -> str | None:
+    """Extract the 40-char commit SHA from a GitHub blob URL.
+
+    GitHub Code Search results carry the commit SHA they were indexed
+    against in the `html_url` field as `.../blob/<sha>/<path>`. Using
+    that SHA as the `ref` for a follow-up `get_contents` call returns
+    the exact same file state even if main has moved on, which is what
+    we need for fragment-to-line-number resolution to stay stable.
+    """
+    m = _BLOB_SHA_RE.search(html_url or "")
+    return m.group(1) if m else None
+
+
+def find_fragment_line(content: str, fragment: str) -> int | None:
+    """Return the 1-indexed line number where `fragment` starts in
+    `content`, or None if we cannot locate it.
+
+    Direct substring search handles the common case where the fragment
+    matches the file content verbatim. When that fails (whitespace
+    normalization, edge-case drift), we fall back to searching for the
+    first sufficiently-long stripped line of the fragment alone —
+    enough to land on the right line for the ~90% case without
+    expensive per-line fuzzy matching. Callers should degrade to a
+    no-line-numbers rendering when this returns None.
+    """
+    if not fragment or not content:
+        return None
+    idx = content.find(fragment)
+    if idx < 0:
+        for line in fragment.split("\n"):
+            stripped = line.strip()
+            if stripped and len(stripped) >= 8:
+                idx = content.find(stripped)
+                if idx >= 0:
+                    # Back up to the start of this line in `content`
+                    # so the returned number points at the line
+                    # itself, not mid-line.
+                    line_start = content.rfind("\n", 0, idx) + 1
+                    return content[:line_start].count("\n") + 1
+        return None
+    return content[:idx].count("\n") + 1
+
+
+async def fetch_file_content(
+    client, owner: str, repo: str, path: str, commit_sha: str,
+) -> str:
+    """Fetch raw file content for line-number attribution.
+
+    Returns the full decoded file as a string, or an empty string on
+    any failure (network error, oversize file, base64 decode failure,
+    directory response where a file was expected). Callers should
+    treat "" as "line-number prefetch failed — fall back to the
+    no-line-numbers rendering" rather than raising, so one bad file
+    downgrades only its own section rather than breaking the whole
+    response.
+    """
+    try:
+        result = await client.get_contents(owner, repo, path, ref=commit_sha)
+        if isinstance(result, list):
+            return ""
+        content_b64 = result.get("content", "")
+        encoding = result.get("encoding", "")
+        if encoding == "base64" and content_b64:
+            return base64.b64decode(content_b64).decode(
+                "utf-8", errors="replace",
+            )
+        return content_b64 or ""
+    except Exception:  # noqa: BLE001
+        return ""

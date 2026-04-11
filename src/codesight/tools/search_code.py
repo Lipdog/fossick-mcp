@@ -6,8 +6,6 @@ When to use: Finding code patterns, implementations, examples across repos or wi
 
 
 import asyncio
-import base64
-import re
 from typing import Annotated
 
 from mcp.types import ToolAnnotations
@@ -20,74 +18,12 @@ from codesight.server import mcp
 from codesight.tools._common import (
     CODE_SEARCH_QUALIFIERS,
     CODE_SEARCH_REDIRECTS,
+    extract_commit_sha,
+    fetch_file_content,
+    find_fragment_line,
     http_error_to_tool_error,
     validate_search_query,
 )
-
-
-# Extract the commit SHA from a GitHub blob URL. GitHub's code search
-# returns results as `html_url = .../blob/<40-hex-sha>/<path>`, and
-# that SHA is the exact ref Claude needs to see the same file state
-# GitHub indexed at search time. We use it as the `ref` for a follow-
-# up `get_contents` call so the fetched content matches the fragments
-# verbatim even if main branch has moved on.
-_BLOB_SHA_RE = re.compile(r"/blob/([0-9a-f]{40})/")
-
-
-def _extract_commit_sha(html_url: str) -> str | None:
-    m = _BLOB_SHA_RE.search(html_url or "")
-    return m.group(1) if m else None
-
-
-def _find_fragment_line(content: str, fragment: str) -> int | None:
-    """Return the 1-indexed line number where `fragment` starts in
-    `content`, or None if we can't locate it.
-
-    GitHub's Code Search API returns `fragment` as a verbatim slice of
-    file content, so a direct `find` usually works. When it doesn't
-    (whitespace normalization, rare edge cases) we fall back to
-    searching for the first non-empty line of the fragment alone —
-    good enough for a ~90% solution without per-line fuzzy matching.
-    """
-    if not fragment or not content:
-        return None
-    idx = content.find(fragment)
-    if idx < 0:
-        for line in fragment.split("\n"):
-            stripped = line.strip()
-            if stripped and len(stripped) >= 8:
-                idx = content.find(stripped)
-                if idx >= 0:
-                    # Back up to the start of this line in `content`
-                    # so the returned line number points at `line`
-                    # itself, not mid-line.
-                    line_start = content.rfind("\n", 0, idx) + 1
-                    return content[:line_start].count("\n") + 1
-        return None
-    return content[:idx].count("\n") + 1
-
-
-async def _fetch_file_content(
-    client, owner: str, repo: str, path: str, commit_sha: str,
-) -> str:
-    """Fetch raw file content for line-number attribution in search
-    results. Errors are swallowed and return "" so search_code
-    degrades gracefully to the no-line-numbers rendering when a file
-    fetch fails (network hiccup, oversized file, permissions)."""
-    try:
-        result = await client.get_contents(owner, repo, path, ref=commit_sha)
-        if isinstance(result, list):
-            # Directory — shouldn't happen for a code-search result
-            return ""
-        content_b64 = result.get("content", "")
-        encoding = result.get("encoding", "")
-        if encoding == "base64" and content_b64:
-            return base64.b64decode(content_b64).decode(
-                "utf-8", errors="replace",
-            )
-        return content_b64 or ""
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 @mcp.tool(annotations=ToolAnnotations(
@@ -156,14 +92,14 @@ async def search_code(
                 continue
             owner, name = repo_full.split("/", 1)
             file_path = item.get("path", "")
-            commit_sha = _extract_commit_sha(item.get("html_url", ""))
+            commit_sha = extract_commit_sha(item.get("html_url", ""))
             if not commit_sha or not file_path:
                 continue
             file_jobs[(owner, name, commit_sha, file_path)] = None
 
         async def _job(key: tuple[str, str, str, str]) -> tuple[tuple[str, str, str, str], str]:
             owner, name, sha, path_ = key
-            content_ = await _fetch_file_content(client, owner, name, path_, sha)
+            content_ = await fetch_file_content(client, owner, name, path_, sha)
             return key, content_
 
         file_contents: dict[tuple[str, str, str, str], str] = {}
@@ -215,7 +151,7 @@ async def search_code(
             content = ""
             if "/" in repo_full:
                 owner, name = repo_full.split("/", 1)
-                commit_sha = _extract_commit_sha(html_url)
+                commit_sha = extract_commit_sha(html_url)
                 if commit_sha:
                     content = file_contents.get(
                         (owner, name, commit_sha, file_path), "",
@@ -257,7 +193,7 @@ async def search_code(
                     if m.get("text")
                 ]
                 fragment_lines = fragment.split("\n")[:max_lines]
-                abs_first = _find_fragment_line(content, fragment)
+                abs_first = find_fragment_line(content, fragment)
                 for li, frag_line in enumerate(fragment_lines):
                     is_match = any(
                         mt and mt in frag_line for mt in match_texts
