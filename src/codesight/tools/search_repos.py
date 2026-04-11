@@ -6,6 +6,7 @@ When to use: Finding repos by topic, language, popularity, activity, or trending
 
 
 import asyncio
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
@@ -32,6 +33,28 @@ from codesight.tools._common import (
 _QUOTED_DOUBLE_RE = re.compile(r'"[^"]*"')
 _QUOTED_SINGLE_RE = re.compile(r"'[^']*'")
 _REGEX_LITERAL_RE = re.compile(r"/[^/\n]+/")
+
+
+# Qualifier classes for query-term extraction. The term-yielding set
+# contains qualifiers whose VALUES are meaningful content words
+# (e.g. `topic:postgres-operator` → "postgres" and "operator" are
+# search-relevant). The non-term set is filters whose values are
+# numeric/date/boolean and contribute nothing to literal relevance.
+_TERM_YIELDING_QUALIFIERS = frozenset({"topic", "in", "language"})
+_NON_TERM_QUALIFIERS = frozenset({
+    "stars", "forks", "created", "pushed", "size", "followers",
+    "is", "archived", "mirror", "fork", "template", "license",
+    "repo", "user", "org",
+})
+
+# Stopwords stripped from extracted query terms. Kept tight — we only
+# want to remove words that are common English glue, not
+# domain-meaningful terms.
+_QUERY_STOPWORDS = frozenset({
+    "a", "an", "the", "of", "in", "on", "and", "or", "for", "to",
+    "with", "is", "be", "at", "by", "as", "this", "that", "it",
+    "i", "we", "description",
+})
 
 
 def _has_qualifier(query: str, qualifier: str) -> bool:
@@ -66,10 +89,14 @@ def _build_full_query(
     anywhere in their query, `fork:false` is appended automatically.
     GitHub includes forks in repo-search results by default, which
     pollutes discovery shortlists with zero-star clones of the real
-    target (the live Postgres shortlisting test surfaced 4+ forks of
-    zalando/postgres-operator). Callers who specifically want forks
-    can opt in with `fork:true` or `fork:only`, which we detect and
-    leave alone.
+    target. Callers who specifically want forks can opt in with
+    `fork:true` or `fork:only`, which we detect and leave alone.
+
+    No `stars:>N` fallback: empty queries used to default to
+    `stars:>1000`, which actively hid every small-but-quality gem
+    from dev-session discovery. Now empty queries fall back to
+    `is:public` (effectively "any public repo") and rely on
+    client-side relevance ranking to surface the useful results.
     """
     parts: list[str] = []
     if base:
@@ -84,10 +111,213 @@ def _build_full_query(
         ).strftime("%Y-%m-%d")
         parts.append(f"created:>{seven_days_ago}")
 
-    assembled = " ".join(parts) if parts else "stars:>1000"
+    assembled = " ".join(parts) if parts else "is:public"
     if not _has_qualifier(assembled, "fork"):
         assembled = f"{assembled} fork:false"
     return assembled
+
+
+def _extract_query_terms(
+    sub_queries: list[str],
+    *,
+    language: str = "",
+    topic: str = "",
+) -> set[str]:
+    """Pull content words from a list of sub-queries for relevance scoring.
+
+    Strips GitHub search qualifiers (stars:, fork:, etc.) but KEEPS
+    the values of term-yielding ones (topic:, in:, language:) because
+    those values are what the caller cares about. Content inside
+    quoted substrings is unwrapped and included as individual words.
+    Stopwords and single-character tokens are removed.
+
+    For example, the sub-query list::
+
+        ['in:description "Postgres operator"',
+         'in:description "PostgreSQL" in:description "Kubernetes"',
+         'topic:postgres-operator']
+
+    yields the term set::
+
+        {"postgres", "operator", "postgresql", "kubernetes", "postgres-operator"}
+
+    plus any convenience-param values (e.g. ``language="go"`` adds
+    ``"go"``).
+    """
+    terms: set[str] = set()
+    if language:
+        terms.add(language.lower())
+    if topic:
+        terms.add(topic.lower())
+        terms.update(p for p in re.split(r"[-_/]", topic.lower()) if p)
+
+    for raw_query in sub_queries:
+        # Unwrap quoted substrings so their content becomes regular
+        # tokens during the whitespace split below.
+        content = re.sub(r'"([^"]+)"', r"\1", raw_query)
+        content = re.sub(r"'([^']+)'", r"\1", content)
+
+        for raw_token in re.split(r"\s+", content):
+            token = raw_token.strip().lstrip("-")
+            if not token:
+                continue
+            if ":" in token:
+                key, _, value = token.partition(":")
+                key_lower = key.lower()
+                if key_lower in _NON_TERM_QUALIFIERS:
+                    continue
+                if key_lower in _TERM_YIELDING_QUALIFIERS:
+                    if value:
+                        terms.add(value.lower())
+                        terms.update(
+                            p for p in re.split(r"[-_/]", value.lower())
+                            if p
+                        )
+                    continue
+                # Unrecognized qualifier-shaped token — treat both
+                # halves as content rather than drop them.
+                if key_lower:
+                    terms.add(key_lower)
+                if value:
+                    terms.add(value.lower())
+                continue
+            cleaned = re.sub(r"[^\w-]", "", token.lower())
+            if cleaned:
+                terms.add(cleaned)
+                for part in re.split(r"[-_]", cleaned):
+                    if part:
+                        terms.add(part)
+
+    return {
+        t for t in terms
+        if t
+        and t not in _QUERY_STOPWORDS
+        and len(t) > 1
+        and not t.isdigit()
+    }
+
+
+def _desc_hit_count(item: dict[str, Any], terms: set[str]) -> int:
+    """Count how many query terms appear in the repo's description."""
+    desc = (item.get("description") or "").lower()
+    if not desc or not terms:
+        return 0
+    return sum(1 for term in terms if term in desc)
+
+
+def _topic_hit_count(item: dict[str, Any], terms: set[str]) -> int:
+    """Count how many query terms appear in the repo's topic tags.
+
+    A term counts as a hit if it exactly matches a topic slug OR
+    appears as a hyphen-delimited component of one (so query term
+    "postgres" hits on `topic:postgres-operator`). This mirrors the
+    way topics are normalized on GitHub and matches the behavior
+    validated in the rank-experiment benchmark.
+    """
+    topics = {t.lower() for t in (item.get("topics") or [])}
+    if not topics or not terms:
+        return 0
+    hits = 0
+    for term in terms:
+        if term in topics:
+            hits += 1
+            continue
+        for topic in topics:
+            if term in topic.split("-"):
+                hits += 1
+                break
+    return hits
+
+
+def _recency_bonus(item: dict[str, Any]) -> float:
+    """Return 0-3 depending on how recently the repo was pushed.
+
+    Active > stale for dev-session discovery: a repo that hasn't been
+    touched in 6 months is probably abandoned and should rank below a
+    similarly-relevant one that was pushed this week. Scale is
+    deliberately coarse (0/1/2/3) because finer gradation would
+    overwhelm the description-hit signal.
+    """
+    pushed = item.get("pushed_at") or ""
+    if not pushed:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(pushed.replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    days_ago = (datetime.now(timezone.utc) - dt).days
+    if days_ago <= 30:
+        return 3.0
+    if days_ago <= 90:
+        return 2.0
+    if days_ago <= 180:
+        return 1.0
+    return 0.0
+
+
+def _compute_relevance_score(
+    entry: dict[str, Any],
+    terms: set[str],
+) -> float:
+    """Composite dev-session discovery score for one merged entry.
+
+    Formula (validated against 6 test queries in
+    benchmarks/rank_experiment.py — see the session summary for the
+    full scoring comparison):
+
+        desc_hits * 3    — primary: natural-language match
+      + topic_hits * 2   — secondary: explicit categorization
+      + match_count * 2  — cross-phrasing robustness
+      + recency_bonus    — alive > abandoned (0-3)
+      + 0.5 * log10(stars+1)
+                         — weak star tiebreak, NOT a driver
+
+    Why these weights: description is the primary signal because
+    maintainers write descriptions to convey what their project does,
+    and a literal match there is the strongest "about X" evidence.
+    Topics × 2 because tags are deliberate but sparse. Match count × 2
+    because cross-phrasing agreement is a robustness signal, but
+    shouldn't outrank a strong literal match that's phrase-fragile.
+    Stars enter at half-weight through a log scale so they can break
+    ties between otherwise-equivalent candidates without letting a
+    huge-but-off-topic repo dominate the rank. This half-weight was
+    the specific fix that made `kbwo/ccmanager` (994★, literal match)
+    outrank `sickn33/antigravity-awesome-skills` (32k★, wrong
+    category) on the Claude Code management CLI benchmark query.
+    """
+    item = entry["item"]
+    desc = _desc_hit_count(item, terms)
+    topics = _topic_hit_count(item, terms)
+    match_count = len(entry.get("matched_by", []))
+    recency = _recency_bonus(item)
+    stars = item.get("stargazers_count", 0) or 0
+    log_stars = math.log10(stars + 1)
+    return (
+        desc * 3.0
+        + topics * 2.0
+        + match_count * 2.0
+        + recency
+        + 0.5 * log_stars
+    )
+
+
+def _rerank_by_relevance(
+    entries: list[dict[str, Any]],
+    terms: set[str],
+) -> list[dict[str, Any]]:
+    """Re-sort a merged result list by composite relevance score.
+
+    Stable — entries with equal scores preserve their incoming order,
+    which is the match_count-descending order emitted by
+    _merge_subquery_results. That means a tied pair falls back to
+    "robust phrasing match wins" which is a sensible secondary key.
+    """
+    if not terms:
+        return entries
+    return sorted(
+        entries,
+        key=lambda e: -_compute_relevance_score(e, terms),
+    )
 
 
 def _partition_by_tier(
@@ -123,39 +353,31 @@ def _partition_by_tier(
     return robust, majority, fragile
 
 
+_ALERT_CAP: int = 3
+
+
 def _phrase_fragile_alerts(
-    robust: list[dict[str, Any]],
     fragile: list[dict[str, Any]],
     *,
-    fallback_threshold: int = 1000,
+    cap: int = _ALERT_CAP,
 ) -> list[dict[str, Any]]:
-    """Return phrase-fragile entries whose stars warrant a call-out.
+    """Return the top phrase-fragile entries to surface above the fold.
 
-    The "would have been missed" alert fires for phrase-fragile repos
-    with star counts at or above the lowest-starred repo in the
-    robust tier — i.e., repos that would have been in the top tier
-    by popularity alone if any of the other phrasings had surfaced
-    them. If the robust tier is empty (nothing matched every
-    phrasing), fall back to an absolute threshold of
-    ``fallback_threshold`` stars.
+    Input is expected to already be sorted in the ranking order the
+    rest of the tool is using (relevance-descending by default), so
+    the alert is simply the first *cap* entries of the fragile tier.
 
-    This is the salience fix: even a caller who reads only the
-    header alert line sees the specific repos the multi-query merge
-    saved from invisibility.
+    Why this matters: in the live Rust TUI stress test, the old
+    stars-threshold logic produced 19 alert entries — no longer
+    salient. Capping at *cap* (default 3) forces the alert to name
+    only the most useful catches, which the human's eye can actually
+    parse. A fragile tier of 20+ entries still gets displayed in
+    full in the fragile section below; the alert is the "above the
+    fold" layer.
     """
     if not fragile:
         return []
-    if robust:
-        threshold = min(
-            (e["item"].get("stargazers_count", 0) for e in robust),
-            default=fallback_threshold,
-        )
-    else:
-        threshold = fallback_threshold
-    return [
-        e for e in fragile
-        if e["item"].get("stargazers_count", 0) >= threshold
-    ]
+    return list(fragile[:cap])
 
 
 def _merge_subquery_results(
@@ -299,23 +521,28 @@ async def search_repos(
     page: Annotated[int, Field(description="Page number.")] = 1,
     per_page: Annotated[int, Field(description="Results per page (max 100).")] = 30,
 ) -> str:
-    """Discover GitHub repositories — the entry point when you need a ranked list of candidate repos you don't already know by name. Returns per-result: name, full description, topics, primary language, star count, last-push date, license (if set), homepage (if set), and archived status.
+    """Discover GitHub repositories — the go-to tool for finding real, maintained, coherent repos during a coding session. Optimized for "find reference implementations / prior art / learning material / small-but-quality gems in an ecosystem," NOT for "rank by raw popularity." Returns per-result: name, full description, topics, primary language, star count, last-push date, license, homepage, and archived status.
 
-    Three real jobs this tool is good at:
-      1. Find popular projects in an ecosystem (library, framework, server, integration — any kind of repo) ranked by stars/activity
-      2. Surface trending repos (set trending=True for repos created in the last 7 days)
-      3. Disambiguate a name the user mentioned by fetching its metadata in one hop
+    Dev-session use cases this serves well:
+      • "Rust agent harness — what are my options?" — finds frameworks/harnesses ranked by literal relevance, not star count
+      • "Python async rate limiter — show me existing libraries" — dedicated libs beat big frameworks
+      • "What's the landscape of LLM observability tools?" — surfaces the actual category leaders
+      • "Is there already a tool for managing Claude Code sessions?" — hyper-specific gem hunting, small focused CLIs float up
+      • "What's new in this ecosystem this week?" — set `trending=True` for repos created in the last 7 days
+      • "Disambiguate a name the user mentioned" — one-hop metadata lookup
+
+    Ranking (multi-query mode): composite relevance score combining literal description match × 3, topic-tag match × 2, cross-phrasing robustness × 2, recency bonus (0-3), and log-scaled stars at half-weight. Stars are a TIEBREAK, not a driver — this is why a 500-star literal-match repo can outrank a 40,000-star repo that doesn't contain the query terms in its description. Tested against 6 dev-session queries in benchmarks/rank_experiment.py; composite scoring produced the best top-5 on 5/6 queries and consistently surfaced small-but-quality gems that star-first ranking buried.
 
     Query sharpness — most→least noisy:
       • `topic:X` — self-assigned tags. Noisy for umbrella terms (e.g. `topic:mcp` returns opportunistic taggers like n8n). Sharp for tight niches (`topic:ratatui`).
       • `in:readme "phrase"` — matches any mention in the README. Medium.
-      • `in:description "phrase"` — matches only repos whose short description contains the phrase. SHARPEST signal: the owner wrote those words deliberately. Prefer this for questions like "popular MCP servers" → `in:description "MCP server" language:python stars:>N`.
+      • `in:description "phrase"` — matches repos whose short description contains the phrase. Sharpest, but note that GitHub does literal substring matching — so `"embeddings database"` will also match "embedded database" (burned in testing). Prefer specific, domain-meaningful phrases.
 
-    SHORTLISTING — always use `queries=[...]` with 2-4 phrasings. Single-phrase `in:description` is sharp but narrow; popular options routinely describe themselves with different wording. For example, a single query `in:description "Postgres operator"` returns Zalando's postgres-operator (5k★) but misses CloudNativePG (8k★), which describes itself as "Kubernetes-native PostgreSQL." Passing both phrasings via `queries=` runs them in parallel, dedupes by repo, and annotates each result with `matched K/N` so you can see at a glance whether a candidate was found by every phrasing (high confidence) or only one (phrase-fragile, easy to miss without the merge). Recipe for concept X in language L: `queries=['in:description "X" language:L', 'in:description "X synonym" language:L', 'topic:X-slug language:L']`.
+    SHORTLISTING — always use `queries=[...]` with 2-4 phrasings. Single-phrase `in:description` is sharp but narrow; popular options routinely describe themselves with different wording. For example, `in:description "Postgres operator"` returns Zalando's postgres-operator (5k★) but misses CloudNativePG (8k★), which describes itself as "Kubernetes-native PostgreSQL." Passing both phrasings via `queries=` runs them in parallel, dedupes by repo, and annotates each result with `matched K/N`. Recipe for concept X in language L: `queries=['in:description "X" language:L', 'in:description "X synonym" language:L', 'topic:X-slug language:L']`.
 
-    Other tips: keep queries short (GitHub uses AND logic — more terms = fewer results). Use the `language` filter instead of putting the language in the query. Use `archived:false` to exclude abandoned repos. Use `pushed:>YYYY-MM-DD` to filter by activity.
+    Other tips: keep queries short (GitHub uses AND logic — more terms = fewer results). Use the `language` filter instead of putting the language in the query. Use `archived:false` to exclude abandoned repos. Use `pushed:>YYYY-MM-DD` to filter by activity. For strict popularity filtering (production dependency shortlisting), add `stars:>N` explicitly — the tool no longer applies a star floor by default because gem-finding needs to see small repos.
 
-    NOT for: searching code inside repos (use `search_code`), fetching a repo you already know by name (use `get_file`/`repo_tree`), or authoritative library popularity (stars measure social reach, not usage — check package registries via `search_packages`).
+    NOT for: searching code inside repos (use `search_code`), fetching a repo you already know by name (use `get_file`/`repo_tree`), or authoritative library popularity (check package registries via `search_packages`).
 
     IMPORTANT: repo search does NOT support file-level qualifiers like path:, filename:, extension:, content:, symbol: — GitHub silently matches them as literal content, giving misleading results with no error. Use `search_code` for those.
     """
@@ -400,7 +627,25 @@ async def search_repos(
             *(_run_sub_query(fq) for fq in full_queries)
         )
 
-        ranked = _merge_subquery_results(query_labels, sub_results)
+        merged = _merge_subquery_results(query_labels, sub_results)
+
+        # Extract content words from the caller's queries so the
+        # relevance scorer has something to match against. This is
+        # what lets the tool surface literal description matches
+        # (the dev-session discovery primary signal) instead of
+        # defaulting to raw star count.
+        query_terms = _extract_query_terms(
+            effective_queries or [query] if query else effective_queries,
+            language=language,
+            topic=topic,
+        )
+
+        # Rerank the merged list by composite relevance score. Match
+        # count-descending ordering from the merge is preserved as
+        # a stable tiebreak when scores are equal. Partitioning into
+        # tiers (done next) uses match_count, so the tier shape is
+        # unchanged; only the *within-tier* ordering changes.
+        ranked = _rerank_by_relevance(merged, query_terms)
         unique_count = len(ranked)
 
         lines: list[str] = []
@@ -409,9 +654,10 @@ async def search_repos(
             # Multi-query mode: cluster into three match-count tiers
             # so the reader can distinguish "every phrasing agrees"
             # (high confidence) from "only one phrasing caught this"
-            # (phrase-fragile — the blind-spot catches). A flat
-            # sorted list buries the best signals; tiered rendering
-            # makes them unmissable.
+            # (phrase-fragile — the blind-spot catches). Within each
+            # tier, entries are ordered by relevance score (from the
+            # rerank above) so literal-match gems rise above
+            # high-star-but-off-topic noise.
             header_line = (
                 f"**Found {unique_count} unique repositories** "
                 f"(union of {num_queries} queries, showing page {page})"
@@ -422,12 +668,13 @@ async def search_repos(
                 ranked, num_queries,
             )
 
-            # Alert line: phrase-fragile repos whose stars meet or
-            # exceed the robust tier's floor. The CloudNativePG case
-            # (8.4k stars, matched 1/3, would have been buried at
-            # position 5 in a flat list) is exactly what this alert
-            # surfaces above the fold so no reader can miss it.
-            alerts = _phrase_fragile_alerts(robust, fragile)
+            # Alert line: top-3 phrase-fragile entries by relevance
+            # score, naming the blind-spot catches the multi-query
+            # merge saved from invisibility. Capped at 3 because
+            # longer lists stop being an alert and start being a
+            # second result list — the live Rust TUI test produced a
+            # 19-entry alert under the old stars-threshold logic.
+            alerts = _phrase_fragile_alerts(fragile)
             if alerts:
                 lines.append("")
                 alert_names = ", ".join(
@@ -436,7 +683,7 @@ async def search_repos(
                     for e in alerts
                 )
                 lines.append(
-                    "**Phrase-fragile high-star finds** "
+                    "**Phrase-fragile relevant finds** "
                     "(matched by only one phrasing — would have been "
                     "missed by a single-query search): "
                     + alert_names
@@ -482,8 +729,8 @@ async def search_repos(
                     f"(matched by only 1/{num_queries} — "
                     f"{len(fragile)} result"
                     f"{'s' if len(fragile) != 1 else ''}; "
-                    "scan for high-star entries that would have been "
-                    "missed by a single-query search)"
+                    "relevance-ranked, so the most literally on-target "
+                    "catches from a single phrasing appear first)"
                 )
                 lines.append("")
                 for entry in fragile:

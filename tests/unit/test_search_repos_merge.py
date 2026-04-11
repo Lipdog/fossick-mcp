@@ -23,13 +23,18 @@ helper separately so single-query mode and multi-query mode stay
 behaviorally distinct.
 """
 
+import pytest
+
 from codesight.tools.search_repos import (
     _build_full_query,
+    _compute_relevance_score,
+    _extract_query_terms,
     _format_repo,
     _has_qualifier,
     _merge_subquery_results,
     _partition_by_tier,
     _phrase_fragile_alerts,
+    _rerank_by_relevance,
 )
 
 
@@ -380,14 +385,17 @@ def test_build_full_query_preserves_fork_true():
     assert "fork:false" not in assembled
 
 
-def test_build_full_query_default_fallback_still_gets_fork_filter():
-    # When no query is supplied at all, the builder falls back to
-    # "stars:>1000" — that fallback should also get fork:false
-    # appended so the default behavior is clean.
+def test_build_full_query_default_fallback_drops_stars_floor():
+    # The old fallback was `stars:>1000`, which was actively hostile
+    # to gem-finding: it hid every small-but-quality repo from
+    # dev-session discovery. The new default falls back to
+    # `is:public` and relies on client-side relevance ranking to
+    # surface the useful results.
     assembled = _build_full_query(
         "", topic="", language="", trending=False,
     )
-    assert "stars:>1000" in assembled
+    assert "stars:>1000" not in assembled
+    assert "is:public" in assembled
     assert "fork:false" in assembled
 
 
@@ -439,65 +447,308 @@ def test_partition_empty_input_yields_empty_tiers():
     assert robust == [] and majority == [] and fragile == []
 
 
-# -- phrase-fragile high-star alert -----------------------------------------
+# -- phrase-fragile alert (top-N by incoming order) -------------------------
 
 
-def test_phrase_fragile_alerts_flags_high_star_fragile_over_robust_floor():
-    # The CloudNativePG case: fragile 1/3 with 8400 stars above a
-    # robust tier whose lowest entry has 5100 stars — must be alerted.
-    robust = [
-        {"item": _repo("robust/a", stars=5100), "matched_by": ["q1", "q2", "q3"]},
-        {"item": _repo("robust/b", stars=6000), "matched_by": ["q1", "q2", "q3"]},
-    ]
+def test_phrase_fragile_alerts_returns_top_n_in_input_order():
+    # The caller is responsible for sorting `fragile` into the
+    # desired order (relevance score descending in the real tool).
+    # The alert helper trusts the incoming order and returns the
+    # first `cap` entries — it is NOT a re-sort.
     fragile = [
-        {"item": _repo("cloudnative-pg/cloudnative-pg", stars=8400), "matched_by": ["q2"]},
-        {"item": _repo("tiny/demo", stars=50), "matched_by": ["q2"]},
+        {"item": _repo("top/one", stars=100), "matched_by": ["q1"]},
+        {"item": _repo("top/two", stars=200), "matched_by": ["q2"]},
+        {"item": _repo("top/three", stars=50), "matched_by": ["q1"]},
+        {"item": _repo("top/four", stars=1000), "matched_by": ["q2"]},
     ]
-    alerts = _phrase_fragile_alerts(robust, fragile)
+    alerts = _phrase_fragile_alerts(fragile)
     names = [e["item"]["full_name"] for e in alerts]
-    assert "cloudnative-pg/cloudnative-pg" in names
-    assert "tiny/demo" not in names
+    # Default cap is 3; order matches input order regardless of stars.
+    assert names == ["top/one", "top/two", "top/three"]
 
 
-def test_phrase_fragile_alerts_skips_fragile_below_robust_floor():
-    robust = [
-        {"item": _repo("robust/a", stars=10_000), "matched_by": ["q1", "q2"]},
-    ]
+def test_phrase_fragile_alerts_caps_at_default_3():
+    # The whole point of the cap: alerts longer than a few entries
+    # stop being salience signals and become noise. The live Rust TUI
+    # stress test produced a 19-entry alert under the old logic; the
+    # cap enforces that never happening again.
     fragile = [
-        {"item": _repo("fragile/small", stars=500), "matched_by": ["q2"]},
+        {"item": _repo(f"fragile/{i}", stars=i * 10), "matched_by": ["q1"]}
+        for i in range(10)
     ]
-    assert _phrase_fragile_alerts(robust, fragile) == []
+    alerts = _phrase_fragile_alerts(fragile)
+    assert len(alerts) == 3
 
 
-def test_phrase_fragile_alerts_uses_fallback_threshold_when_no_robust():
-    # When the robust tier is empty (no repo was matched by every
-    # phrasing), the alert falls back to an absolute star threshold.
-    robust: list[dict] = []
+def test_phrase_fragile_alerts_respects_custom_cap():
     fragile = [
-        {"item": _repo("popular/fragile", stars=1500), "matched_by": ["q1"]},
-        {"item": _repo("noise/fragile", stars=50), "matched_by": ["q1"]},
+        {"item": _repo(f"fragile/{i}", stars=100), "matched_by": ["q1"]}
+        for i in range(10)
     ]
-    alerts = _phrase_fragile_alerts(robust, fragile, fallback_threshold=1000)
-    names = [e["item"]["full_name"] for e in alerts]
-    assert names == ["popular/fragile"]
+    assert len(_phrase_fragile_alerts(fragile, cap=5)) == 5
+    assert len(_phrase_fragile_alerts(fragile, cap=0)) == 0
 
 
-def test_phrase_fragile_alerts_empty_fragile_returns_empty():
-    robust = [
-        {"item": _repo("robust/a", stars=5000), "matched_by": ["q1", "q2"]},
-    ]
-    assert _phrase_fragile_alerts(robust, []) == []
+def test_phrase_fragile_alerts_empty_returns_empty():
+    assert _phrase_fragile_alerts([]) == []
 
 
-def test_phrase_fragile_alerts_equality_at_threshold_included():
-    # A fragile repo with stars exactly equal to the robust floor
-    # still gets flagged — the threshold is inclusive.
-    robust = [
-        {"item": _repo("robust/a", stars=1000), "matched_by": ["q1", "q2"]},
-    ]
+def test_phrase_fragile_alerts_fewer_than_cap_returns_all():
+    # With only 2 entries and the default cap of 3, the function
+    # returns both — it doesn't pad or fail.
     fragile = [
-        {"item": _repo("fragile/match", stars=1000), "matched_by": ["q1"]},
+        {"item": _repo("only/one", stars=100), "matched_by": ["q1"]},
+        {"item": _repo("only/two", stars=200), "matched_by": ["q2"]},
     ]
-    alerts = _phrase_fragile_alerts(robust, fragile)
-    assert len(alerts) == 1
-    assert alerts[0]["item"]["full_name"] == "fragile/match"
+    alerts = _phrase_fragile_alerts(fragile)
+    assert len(alerts) == 2
+
+
+# -- query-term extraction for relevance scoring ----------------------------
+
+
+def test_extract_query_terms_pulls_content_from_quoted_phrases():
+    # The canonical case from the rank-experiment benchmark: a
+    # quoted-phrase `in:description "Postgres operator"` should
+    # yield "postgres" and "operator" as extracted terms.
+    terms = _extract_query_terms(['in:description "Postgres operator"'])
+    assert "postgres" in terms
+    assert "operator" in terms
+    # The `in:` prefix value is "description" — a stopword we want
+    # to drop so it doesn't contaminate scoring.
+    assert "description" not in terms
+
+
+def test_extract_query_terms_handles_topic_qualifier_slugs():
+    # Topic slugs are hyphenated; extraction should yield both the
+    # full slug and each component part so queries like
+    # `topic:postgres-operator` contribute "postgres", "operator",
+    # AND "postgres-operator" to the match set.
+    terms = _extract_query_terms(["topic:postgres-operator"])
+    assert "postgres-operator" in terms
+    assert "postgres" in terms
+    assert "operator" in terms
+
+
+def test_extract_query_terms_drops_non_term_qualifiers():
+    # Qualifiers like stars:, fork:, pushed: are filter values,
+    # not content words. They must not leak into the term set.
+    terms = _extract_query_terms([
+        "foo stars:>1000 fork:false pushed:>2025-01-01",
+    ])
+    assert "foo" in terms
+    assert "stars" not in terms
+    assert "fork" not in terms
+    assert "pushed" not in terms
+    assert "false" not in terms  # fork value is filtered too
+
+
+def test_extract_query_terms_unions_across_sub_queries():
+    # Multi-query mode passes 2-4 phrasings; the term set should be
+    # the union of every phrasing's content words so relevance
+    # scoring can reward matches against any of them.
+    terms = _extract_query_terms([
+        'in:description "agent framework" language:rust',
+        'in:description "LLM agent"',
+        "topic:ai-agents",
+    ])
+    assert "agent" in terms
+    assert "framework" in terms
+    assert "llm" in terms
+    assert "rust" in terms
+    assert "ai-agents" in terms
+    assert "agents" in terms  # from "ai-agents" slug split
+
+
+def test_extract_query_terms_applies_convenience_params():
+    # The `language` and `topic` convenience params are appended as
+    # qualifiers in the real tool, but they also carry literal
+    # relevance signal ("the caller cares about Rust") and should
+    # end up in the term set.
+    terms = _extract_query_terms(
+        ["some query"],
+        language="rust",
+        topic="ratatui",
+    )
+    assert "rust" in terms
+    assert "ratatui" in terms
+    assert "some" in terms
+    assert "query" in terms
+
+
+def test_extract_query_terms_strips_stopwords_and_short_tokens():
+    terms = _extract_query_terms(['the a of in "postgres"'])
+    # "postgres" should survive; glue words should not.
+    assert "postgres" in terms
+    for stop in {"the", "a", "of", "in"}:
+        assert stop not in terms
+
+
+def test_extract_query_terms_ignores_empty_and_digit_tokens():
+    terms = _extract_query_terms(["foo 2025 42 bar"])
+    assert "foo" in terms
+    assert "bar" in terms
+    assert "2025" not in terms
+    assert "42" not in terms
+
+
+# -- relevance score: per-signal contribution -------------------------------
+
+
+def _entry_for(item: dict, matched_by: list[str] | None = None):
+    return {"item": item, "matched_by": matched_by or ["q1"]}
+
+
+def test_relevance_score_description_hit_contributes_three_per_term():
+    # Two description terms should produce a 6-point bump from
+    # description signal alone (weight is 3 per hit). We pick a
+    # non-recent pushed date and zero stars to isolate the
+    # description contribution.
+    entry = _entry_for(_repo(
+        "foo/bar",
+        description="agent harness for rust",
+        pushed="2020-01-01T00:00:00Z",
+        stars=0,
+    ))
+    terms = {"agent", "harness"}
+    # desc × 3 = 6; topics × 2 = 0; match_count × 2 = 2; recency = 0;
+    # stars = 0.5 × log10(1) = 0 → total 8
+    assert _compute_relevance_score(entry, terms) == pytest.approx(8.0)
+
+
+def test_relevance_score_topic_hits_contribute_two_per_term():
+    entry = _entry_for(_repo(
+        "foo/bar",
+        description="",
+        topics=["rust", "harness"],
+        pushed="2020-01-01T00:00:00Z",
+        stars=0,
+    ))
+    terms = {"rust", "harness"}
+    # desc × 3 = 0; topics × 2 = 4; match_count × 2 = 2; recency = 0
+    # → 6
+    assert _compute_relevance_score(entry, terms) == pytest.approx(6.0)
+
+
+def test_relevance_score_stars_enter_at_half_log_weight():
+    # The Claude-Code-CLI fix depends on stars being a WEAK
+    # tiebreak, not a primary signal. Verify the math: a 10k-star
+    # repo should contribute 0.5 × log10(10001) ≈ 2.0 to the score.
+    entry = _entry_for(_repo(
+        "foo/bar",
+        description="",
+        pushed="2020-01-01T00:00:00Z",
+        stars=10_000,
+    ))
+    # desc=0, topics=0, match_count × 2 = 2, recency=0, stars ~= 2.0
+    score = _compute_relevance_score(entry, set())
+    assert score == pytest.approx(4.0, abs=0.05)
+
+
+def test_relevance_score_match_count_rewarded_at_two_each():
+    entry = _entry_for(
+        _repo("foo/bar", description="", pushed="2020-01-01T00:00:00Z", stars=0),
+        matched_by=["q1", "q2", "q3"],
+    )
+    # matches=3 × 2 = 6
+    assert _compute_relevance_score(entry, set()) == pytest.approx(6.0)
+
+
+def test_relevance_score_literal_match_beats_stars():
+    # The canonical failure the new scoring exists to fix: a small
+    # repo with a literal description match must outrank a huge
+    # repo with none of the query terms.
+    meerkat = _entry_for(_repo(
+        "lukacf/meerkat",
+        description="Meerkat - A modular, high-performance agent harness built in Rust",
+        topics=["rust", "harness", "agentic"],
+        stars=5,
+        pushed="2026-04-11T00:00:00Z",
+    ))
+    goose = _entry_for(_repo(
+        "aaif-goose/goose",
+        description="an open source, extensible AI agent that goes beyond code suggestions",
+        topics=["ai", "ai-agents"],
+        stars=41_000,
+        pushed="2026-04-11T00:00:00Z",
+    ))
+    terms = {"rust", "agent", "harness"}
+    meerkat_score = _compute_relevance_score(meerkat, terms)
+    goose_score = _compute_relevance_score(goose, terms)
+    # The whole point of the redesign. meerkat MUST outrank goose
+    # for the query "Rust agent harness" — goose's 41k star bonus
+    # must not overwhelm meerkat's description match.
+    assert meerkat_score > goose_score, (
+        f"meerkat ({meerkat_score:.2f}) should outrank "
+        f"goose ({goose_score:.2f})"
+    )
+
+
+def test_relevance_score_recency_bonus_applied():
+    from datetime import datetime, timedelta, timezone
+    recent = datetime.now(timezone.utc) - timedelta(days=5)
+    stale = datetime.now(timezone.utc) - timedelta(days=400)
+    fresh_entry = _entry_for(_repo(
+        "foo/fresh", pushed=recent.isoformat(), stars=0,
+    ))
+    stale_entry = _entry_for(_repo(
+        "foo/stale", pushed=stale.isoformat(), stars=0,
+    ))
+    # Same everything except recency; fresh should score 3 higher.
+    delta = (
+        _compute_relevance_score(fresh_entry, set())
+        - _compute_relevance_score(stale_entry, set())
+    )
+    assert delta == pytest.approx(3.0)
+
+
+# -- rerank by relevance ----------------------------------------------------
+
+
+def test_rerank_by_relevance_reorders_literal_match_above_star_giant():
+    # End-to-end integration of the rerank function: given a flat
+    # merged list where a small literal match is buried below a big
+    # off-topic repo, the rerank should surface the literal match.
+    merged = [
+        _entry_for(_repo(
+            "aaif-goose/goose",
+            description="open source AI agent extensible",
+            topics=["ai", "agents"],
+            stars=41_000,
+            pushed="2026-04-11T00:00:00Z",
+        )),
+        _entry_for(_repo(
+            "lukacf/meerkat",
+            description="modular high-performance agent harness built in Rust",
+            topics=["rust", "harness", "agentic"],
+            stars=5,
+            pushed="2026-04-11T00:00:00Z",
+        )),
+    ]
+    terms = {"rust", "agent", "harness"}
+    ranked = _rerank_by_relevance(merged, terms)
+    assert ranked[0]["item"]["full_name"] == "lukacf/meerkat"
+    assert ranked[1]["item"]["full_name"] == "aaif-goose/goose"
+
+
+def test_rerank_by_relevance_empty_terms_passes_through():
+    # When the caller has no extractable query terms (e.g., the
+    # default fallback query path), the rerank must NOT destroy
+    # the incoming match_count-based order.
+    original = [
+        _entry_for(_repo("a/first", stars=100), matched_by=["q1", "q2"]),
+        _entry_for(_repo("b/second", stars=1000), matched_by=["q1"]),
+    ]
+    ranked = _rerank_by_relevance(original, set())
+    assert ranked == original
+
+
+def test_rerank_by_relevance_stable_tiebreak():
+    # Two entries with identical score components should preserve
+    # their incoming order (stable sort). This is what gives the
+    # merge's match_count ordering a second-level role as tiebreak.
+    a = _entry_for(_repo("a/one", description="rust agent", stars=100))
+    b = _entry_for(_repo("b/two", description="rust agent", stars=100))
+    ranked = _rerank_by_relevance([a, b], {"rust", "agent"})
+    assert ranked[0]["item"]["full_name"] == "a/one"
+    assert ranked[1]["item"]["full_name"] == "b/two"
