@@ -299,7 +299,7 @@ wheels = [
 ]
 
 [[package]]
-name = "fossick"
+name = "fossick-mcp"
 version = "0.1.2"
 source = { editable = "." }
 dependencies = [

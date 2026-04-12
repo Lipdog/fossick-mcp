@@ -34,7 +34,7 @@ Fossick is **not** for code archaeology — git history, blame, PR review, versi
 You'll need [uv](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```bash
-git clone https://github.com/Lipdog/fossick.git
+git clone https://github.com/Lipdog/fossick-mcp.git
 ```
 
 Then add Fossick to your MCP client. The `command` is the same everywhere — just point `--directory` at your clone.
@@ -49,7 +49,7 @@ Add to your project's `.mcp.json` (or `~/.claude.json` for global):
   "mcpServers": {
     "fossick": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/fossick", "fossick"]
+      "args": ["run", "--directory", "/path/to/fossick-mcp", "fossick-mcp"]
     }
   }
 }
@@ -66,7 +66,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) o
   "mcpServers": {
     "fossick": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/fossick", "fossick"]
+      "args": ["run", "--directory", "/path/to/fossick-mcp", "fossick-mcp"]
     }
   }
 }
@@ -83,7 +83,7 @@ Add to `~/.cursor/mcp.json` or `.cursor/mcp.json` in your project:
   "mcpServers": {
     "fossick": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/fossick", "fossick"]
+      "args": ["run", "--directory", "/path/to/fossick-mcp", "fossick-mcp"]
     }
   }
 }
@@ -104,7 +104,7 @@ To pass a token explicitly:
   "mcpServers": {
     "fossick": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/fossick", "fossick"],
+      "args": ["run", "--directory", "/path/to/fossick-mcp", "fossick-mcp"],
       "env": { "GITHUB_TOKEN": "ghp_your_token_here" }
     }
   }
@@ -193,12 +193,12 @@ Retries use exponential backoff on `403`, `429`, `502`, `503`. Search results ar
 ## Development
 
 ```bash
-git clone https://github.com/Lipdog/fossick.git
-cd fossick
+git clone https://github.com/Lipdog/fossick-mcp.git
+cd fossick-mcp
 uv sync
 uv run pytest                   # unit + registration (no network)
 uv run pytest -m live           # integration tests against real GitHub
-uv run fossick            # launch the server on stdio
+uv run fossick-mcp              # launch the server on stdio
 ```
 
 The codebase is small and easy to navigate — see [`CLAUDE.md`](./CLAUDE.md) for an architecture tour and the recipe for adding a new tool.

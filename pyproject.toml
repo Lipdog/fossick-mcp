@@ -1,5 +1,5 @@
 [project]
-name = "fossick"
+name = "fossick-mcp"
 version = "0.1.2"
 description = "MCP server for GitHub code intelligence"
 readme = "README.md"
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-fossick = "fossick.__main__:main"
+fossick-mcp = "fossick.__main__:main"
 
 [build-system]
 requires = ["hatchling"]
