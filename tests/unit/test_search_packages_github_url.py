@@ -8,7 +8,7 @@ on packages like `mcp` produced `GitHub: .../issues` — the wrong link for the
 "source repository" role the label implies.
 """
 
-from codesight.tools.search_packages import (
+from fossick.tools.search_packages import (
     _is_github_repo_url,
     _pick_github_repo_url,
 )

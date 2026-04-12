@@ -1,4 +1,4 @@
-"""Unit tests for codesight.tools._common.validate_search_query.
+"""Unit tests for fossick.tools._common.validate_search_query.
 
 Why this exists: GitHub's three Search APIs (code, repository,
 issues/PRs) each support a different set of qualifiers. When a query
@@ -25,7 +25,7 @@ import pytest
 
 from mcp.server.fastmcp.exceptions import ToolError
 
-from codesight.tools._common import (
+from fossick.tools._common import (
     CODE_SEARCH_QUALIFIERS,
     CODE_SEARCH_REDIRECTS,
     REPO_SEARCH_QUALIFIERS,

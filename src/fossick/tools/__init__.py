@@ -1,6 +1,6 @@
 """Tool modules — each registers handlers via the @mcp.tool() decorator."""
 
-from codesight.tools import (  # noqa: F401
+from fossick.tools import (  # noqa: F401
     find_symbol,
     get_file,
     list_tags,

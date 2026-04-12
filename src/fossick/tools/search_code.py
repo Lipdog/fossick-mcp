@@ -11,11 +11,11 @@ from typing import Annotated
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from codesight.cache import cache, cache_key
-from codesight.github_client import get_client
-from codesight.hints import format_hints, generate_hints
-from codesight.server import mcp
-from codesight.tools._common import (
+from fossick.cache import cache, cache_key
+from fossick.github_client import get_client
+from fossick.hints import format_hints, generate_hints
+from fossick.server import mcp
+from fossick.tools._common import (
     CODE_SEARCH_QUALIFIERS,
     CODE_SEARCH_REDIRECTS,
     extract_commit_sha,

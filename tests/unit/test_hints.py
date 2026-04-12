@@ -1,6 +1,6 @@
-"""Unit tests for codesight.hints — generate_hints and format_hints."""
+"""Unit tests for fossick.hints — generate_hints and format_hints."""
 
-from codesight.hints import format_hints, generate_hints
+from fossick.hints import format_hints, generate_hints
 
 
 # -- generate_hints: rule firing by tool ------------------------------------
@@ -80,7 +80,7 @@ def test_empty_result_does_not_crash_any_tool():
     # Template safety: every registered tool should tolerate an empty result
     # dict without raising. The rule engine catches exceptions, but this
     # documents and guards that behavior.
-    from codesight.server import mcp  # triggers tool registration
+    from fossick.server import mcp  # triggers tool registration
 
     # Import is enough to register; we don't need the mcp object itself.
     del mcp

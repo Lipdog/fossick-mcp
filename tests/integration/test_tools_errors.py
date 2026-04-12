@@ -1,7 +1,7 @@
 """Layer C-error: live integration tests that force real GitHub error paths.
 
 These tests prove the HTTP error classifier (``http_error_to_tool_error``
-in ``src/codesight/tools/_common.py``) is wired correctly end-to-end:
+in ``src/fossick/tools/_common.py``) is wired correctly end-to-end:
 
   1. The error propagates through ``mcp.call_tool`` (FastMCP wraps any
      ``ToolError`` raised inside a tool as ``"Error executing tool X: ..."``,
@@ -37,7 +37,7 @@ import pytest
 
 from mcp.server.fastmcp.exceptions import ToolError
 
-from codesight.server import mcp
+from fossick.server import mcp
 
 from .helpers import PINNED_REPO_FULL
 
@@ -46,9 +46,9 @@ pytestmark = pytest.mark.live
 
 # A path/ref/repo guaranteed not to exist on the pinned target — random
 # enough that it won't collide with anything a user might create.
-_GHOST_PATH = "codesight-test-does-not-exist-xyz123.py"
-_GHOST_REF = "codesight-test-no-such-branch-xyz123"
-_GHOST_REPO = "lipdog/codesight-test-no-such-repo-xyz123"
+_GHOST_PATH = "fossick-test-does-not-exist-xyz123.py"
+_GHOST_REF = "fossick-test-no-such-branch-xyz123"
+_GHOST_REPO = "lipdog/fossick-test-no-such-repo-xyz123"
 
 
 # -- get_file ----------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 import pytest
 
-from codesight.github_client import _resolve_token
+from fossick.github_client import _resolve_token
 
 
 def pytest_collection_modifyitems(config, items):

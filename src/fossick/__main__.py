@@ -1,4 +1,4 @@
-from codesight.server import mcp
+from fossick.server import mcp
 
 
 def main():

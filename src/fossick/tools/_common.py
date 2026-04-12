@@ -1,4 +1,4 @@
-"""Shared helpers for codesight tool implementations."""
+"""Shared helpers for fossick tool implementations."""
 
 import re
 
@@ -8,7 +8,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 
 # Qualifier allowlists per GitHub Search API endpoint.
 #
-# GitHub exposes two distinct Search APIs that codesight v2 uses — code
+# GitHub exposes two distinct Search APIs that fossick v2 uses — code
 # search and repository search — each with its own set of supported
 # qualifiers. When a freeform query is forwarded to the wrong endpoint,
 # GitHub does NOT return an error for unknown qualifiers: it silently
@@ -40,7 +40,7 @@ REPO_SEARCH_QUALIFIERS: frozenset[str] = frozenset({
 # Redirect hints — per-qualifier, per-source-tool — explaining where a
 # misapplied qualifier actually belongs. The keys are the forbidden
 # qualifier names; values are fragments appended to the error message so
-# the model is told *which other codesight tool* to chain to instead.
+# the model is told *which other fossick tool* to chain to instead.
 
 CODE_SEARCH_REDIRECTS: dict[str, str] = {
     "stars": "repository popularity is not filterable in code search — use `search_repos` with `stars:>N`",
@@ -171,7 +171,7 @@ def validate_search_query(
 def split_repo(repo: str) -> tuple[str, str]:
     """Parse a ``"owner/name"`` string into ``(owner, name)``.
 
-    Every codesight tool that targets a single repository takes its repo as
+    Every fossick tool that targets a single repository takes its repo as
     a combined ``"owner/name"`` string. This helper validates the format and
     splits it, raising a clear :class:`ToolError` on malformed input so the
     caller (typically an LLM) gets an actionable message instead of a raw
@@ -202,20 +202,20 @@ def http_error_to_tool_error(
 ) -> ToolError:
     """Convert a raw httpx/network exception into an LLM-actionable ToolError.
 
-    Codesight tools call GitHub through ``httpx``. When something goes wrong,
+    Fossick tools call GitHub through ``httpx``. When something goes wrong,
     FastMCP catches the raised :class:`ToolError` and forwards its string to
     the model. The default ``f"Error ...: {e}"`` wrap loses the HTTP status,
     looks identical for unrelated failures (auth vs not-found vs rate limit),
     and gives the model nothing to act on — so it retries the same call in a
     tight loop. Session log analysis showed this accounted for ~40 of the
-    remaining errored codesight calls (27x401, 9x404, 3x422, 1x500).
+    remaining errored fossick calls (27x401, 9x404, 3x422, 1x500).
 
     This helper inspects the exception, picks the most likely root cause from
     the HTTP status, and returns a ToolError whose message:
 
       1. names what failed (tool, repo, path) in plain English,
       2. explains *why* (auth, rate limit, missing path, bad query),
-      3. tells the model exactly what to do next — which other codesight tool
+      3. tells the model exactly what to do next — which other fossick tool
          to chain to, or that the error is not retryable until the input is
          fixed.
 

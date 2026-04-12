@@ -1,7 +1,7 @@
-"""Unit tests for codesight.tools._common.http_error_to_tool_error.
+"""Unit tests for fossick.tools._common.http_error_to_tool_error.
 
 Why this exists: session-log analysis showed ~40 of the remaining errored
-codesight tool calls were the same retry-loop pattern — Claude hits an
+fossick tool calls were the same retry-loop pattern — Claude hits an
 opaque ``Error <verbing>: <stringified exception>``, can't tell what went
 wrong from the message, and re-issues the identical call. The classifier's
 job is to convert each httpx exception into a message that is *specific*,
@@ -19,7 +19,7 @@ import pytest
 
 from mcp.server.fastmcp.exceptions import ToolError
 
-from codesight.tools._common import http_error_to_tool_error
+from fossick.tools._common import http_error_to_tool_error
 
 
 def _status_error(

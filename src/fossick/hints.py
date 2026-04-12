@@ -1,6 +1,6 @@
 """Hint generation engine — suggests logical next steps after each tool call.
 
-Codesight v2 is discovery-focused (7 tools, no archaeology tools like
+Fossick v2 is discovery-focused (7 tools, no archaeology tools like
 blame/compare/search_prs/find_references). Hint rules only chain between
 discovery tools.
 """

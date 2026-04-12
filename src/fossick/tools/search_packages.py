@@ -9,8 +9,8 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from codesight.hints import format_hints, generate_hints
-from codesight.server import mcp
+from fossick.hints import format_hints, generate_hints
+from fossick.server import mcp
 
 
 @mcp.tool(

@@ -8,7 +8,7 @@ annotation or accidental `from __future__ import annotations` would cause
 
 import pytest
 
-from codesight.server import mcp
+from fossick.server import mcp
 
 # Expected tools and their required params. Adding or removing a tool
 # forces an update here — intentional friction.
@@ -109,7 +109,7 @@ async def test_refactored_tools_use_combined_repo_param(tool_name: str):
     an ``owner`` param back, Claude starts retry-looping on validation
     errors again because half the tools would take combined ``owner/name``
     and half would take split params — the exact inconsistency that drove
-    ~40% of errored codesight calls in production session logs.
+    ~40% of errored fossick calls in production session logs.
     """
     tools = await mcp.list_tools()
     tool = next((t for t in tools if t.name == tool_name), None)

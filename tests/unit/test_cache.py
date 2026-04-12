@@ -1,6 +1,6 @@
-"""Unit tests for codesight.cache — TTLCache and cache_key."""
+"""Unit tests for fossick.cache — TTLCache and cache_key."""
 
-from codesight.cache import TTLCache, cache_key
+from fossick.cache import TTLCache, cache_key
 
 
 # -- TTLCache.get / set -----------------------------------------------------

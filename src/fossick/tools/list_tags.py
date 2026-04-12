@@ -6,10 +6,10 @@ from typing import Annotated
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from codesight.github_client import get_client
-from codesight.hints import format_hints, generate_hints
-from codesight.server import mcp
-from codesight.tools._common import http_error_to_tool_error, split_repo
+from fossick.github_client import get_client
+from fossick.hints import format_hints, generate_hints
+from fossick.server import mcp
+from fossick.tools._common import http_error_to_tool_error, split_repo
 
 
 @mcp.tool(

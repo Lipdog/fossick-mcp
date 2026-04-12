@@ -8,7 +8,7 @@ Skipped automatically when no GitHub token is resolvable.
 
 import pytest
 
-from codesight.server import mcp
+from fossick.server import mcp
 
 from .helpers import (
     PINNED_REF,

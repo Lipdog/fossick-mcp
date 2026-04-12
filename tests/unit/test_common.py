@@ -1,4 +1,4 @@
-"""Unit tests for codesight.tools._common.split_repo.
+"""Unit tests for fossick.tools._common.split_repo.
 
 This helper drives the API uniformity fix: every tool that targets a single
 repository now takes a combined ``"owner/name"`` string instead of split
@@ -13,7 +13,7 @@ import pytest
 
 from mcp.server.fastmcp.exceptions import ToolError
 
-from codesight.tools._common import split_repo
+from fossick.tools._common import split_repo
 
 
 # -- happy path --------------------------------------------------------------

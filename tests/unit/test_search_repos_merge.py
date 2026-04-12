@@ -25,7 +25,7 @@ behaviorally distinct.
 
 import pytest
 
-from codesight.tools.search_repos import (
+from fossick.tools.search_repos import (
     _build_full_query,
     _compute_relevance_score,
     _extract_query_terms,
@@ -272,7 +272,7 @@ def test_format_repo_surfaces_archived_marker():
 
 
 def test_single_query_mode_nudges_toward_multi_query():
-    from codesight.hints import generate_hints
+    from fossick.hints import generate_hints
 
     hints = generate_hints(
         "search_repos",
@@ -288,7 +288,7 @@ def test_single_query_mode_nudges_toward_multi_query():
 
 
 def test_multi_query_mode_does_not_nudge():
-    from codesight.hints import generate_hints
+    from fossick.hints import generate_hints
 
     hints = generate_hints(
         "search_repos",
@@ -306,7 +306,7 @@ def test_multi_query_mode_does_not_nudge():
 
 
 def test_zero_result_single_query_does_not_nudge():
-    from codesight.hints import generate_hints
+    from fossick.hints import generate_hints
 
     # No results → no hints at all, not even the nudge. A nudge on an
     # empty result list is confusing — if nothing was found, the

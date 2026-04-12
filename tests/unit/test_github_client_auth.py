@@ -1,4 +1,4 @@
-"""Unit tests for codesight.github_client._resolve_token.
+"""Unit tests for fossick.github_client._resolve_token.
 
 Covers the token resolution precedence:
   GH_TOKEN > GITHUB_TOKEN > GITHUB_PERSONAL_ACCESS_TOKEN > `gh auth token`
@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from codesight import github_client
-from codesight.github_client import _resolve_token
+from fossick import github_client
+from fossick.github_client import _resolve_token
 
 TOKEN_ENV_VARS = ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN")
 

@@ -40,11 +40,11 @@ from typing import Annotated, Any
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from codesight.github_client import get_client
-from codesight.hints import format_hints, generate_hints
-from codesight.server import mcp
-from codesight.tools import _tree_sitter
-from codesight.tools._common import (
+from fossick.github_client import get_client
+from fossick.hints import format_hints, generate_hints
+from fossick.server import mcp
+from fossick.tools import _tree_sitter
+from fossick.tools._common import (
     CODE_SEARCH_QUALIFIERS,
     CODE_SEARCH_REDIRECTS,
     extract_commit_sha,

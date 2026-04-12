@@ -1,4 +1,4 @@
-"""FastMCP server definition for codesight."""
+"""FastMCP server definition for fossick."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 @asynccontextmanager
 async def _lifespan(server: FastMCP) -> AsyncIterator[dict]:
     """Manage the httpx client lifecycle."""
-    from codesight.github_client import get_client
+    from fossick.github_client import get_client
     client = get_client()
     try:
         yield {"github_client": client}
@@ -17,7 +17,7 @@ async def _lifespan(server: FastMCP) -> AsyncIterator[dict]:
         await client.close()
 
 _INSTRUCTIONS = (
-    "Codesight helps you discover and evaluate new libraries, frameworks, "
+    "Fossick helps you discover and evaluate new libraries, frameworks, "
     "and packages to adopt in new projects. Its seven tools cover the "
     "'I'm starting a project and need to find the right dependency' "
     "workflow end-to-end, across all 200M+ GitHub repos plus PyPI and npm. "
@@ -43,10 +43,10 @@ _INSTRUCTIONS = (
     "search_code → get_file → find_symbol to understand how an API is used in the wild."
 )
 
-mcp = FastMCP("codesight", instructions=_INSTRUCTIONS, lifespan=_lifespan)
+mcp = FastMCP("fossick", instructions=_INSTRUCTIONS, lifespan=_lifespan)
 
 # Import tool modules to trigger @mcp.tool() registration
-from codesight.tools import (  # noqa: F401, E402
+from fossick.tools import (  # noqa: F401, E402
     find_symbol,
     get_file,
     list_tags,
