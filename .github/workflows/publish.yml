@@ -11,6 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read   # Required for actions/checkout
       id-token: write  # Required for trusted publishing (OIDC)
     steps:
       - uses: actions/checkout@v4
