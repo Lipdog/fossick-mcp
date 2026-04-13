@@ -8,6 +8,8 @@
   <p>
     <a href="https://pypi.org/project/fossick-mcp/"><img alt="PyPI" src="https://img.shields.io/pypi/v/fossick-mcp?color=blue&label=pypi"></a>
     <a href="https://pypi.org/project/fossick-mcp/"><img alt="Downloads" src="https://img.shields.io/pypi/dm/fossick-mcp?color=blue"></a>
+    <a href="https://github.com/Lipdog/fossick-mcp/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Lipdog/fossick-mcp/test.yml?branch=main&label=tests"></a>
+    <a href="https://github.com/Lipdog/fossick-mcp/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Lipdog/fossick-mcp?color=blue"></a>
     <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
     <a href="https://www.python.org/"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11+-blue"></a>
     <a href="https://modelcontextprotocol.io/"><img alt="MCP Protocol" src="https://img.shields.io/badge/MCP-1.0-orange"></a>
@@ -18,6 +20,21 @@
     <a href="https://insiders.vscode.dev/redirect/mcp/install?name=fossick&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22fossick-mcp%22%5D%7D"><img alt="Install in VS Code" src="https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white"></a>
   </p>
 </div>
+
+---
+
+## Contents
+
+- [What is Fossick](#what-is-fossick)
+- [Examples](#examples)
+- [Installation](#installation)
+- [Tools](#tools)
+- [Why Fossick](#why-fossick)
+- [Fossick vs alternatives](#fossick-vs-alternatives)
+- [FAQ](#faq)
+- [Configuration](#configuration)
+- [Development](#development)
+- [License](#license)
 
 ---
 
@@ -301,6 +318,74 @@ All tools are **read-only, idempotent, and safe to auto-approve**. Every respons
 - **Tree-sitter symbol search.** `find_symbol` runs real AST queries instead of substring matching.
 - **Rate-limit aware.** Tracks GitHub's Search and Core API buckets separately, sleeps on exhaustion, retries with exponential backoff.
 - **Zero config for `gh` users.** Already have the GitHub CLI authenticated? Nothing to configure.
+
+---
+
+## Fossick vs alternatives
+
+There are great MCP servers in this space — they solve different problems. Here's how to pick.
+
+| Tool | Best for | What it isn't |
+|---|---|---|
+| **Fossick** | Discovery-shaped workflow: find a library, evaluate it, see how others use it. Hint-chained, lightweight, 7 focused tools. | Not a private-repo intelligence platform. No semantic search. No local-codebase indexing. |
+| **[octocode-mcp](https://github.com/bgauryy/octocode-mcp)** | Broad semantic code research across public + private repos based on your GitHub permissions. Token-optimized content delivery. Great for "understand this codebase" exploration. | Heavier surface area. Less opinionated about workflow — more "ask anything," less "guided discovery." |
+| **[github-mcp-server](https://github.com/github/github-mcp-server)** (official) | Managing your own GitHub: issues, PRs, Actions, code review. The full GitHub API surface. | Not optimized for discovery across all of GitHub. Tools are organized around _your_ repos, not _everyone's_. |
+| **WebFetch** (built into Claude Code) | Grabbing arbitrary URLs and getting a Haiku-summarized response. Great for one-off page reads. | Not a code search engine. No symbol lookup. No multi-repo querying. Hidden Haiku cost on every call. |
+
+In practice they're complementary — install Fossick alongside `github-mcp-server` if you need both discovery and repo management. Pick octocode over Fossick if you primarily work with private codebases or want semantic search; pick Fossick if you want a focused discovery-workflow tool.
+
+---
+
+## FAQ
+
+<details>
+<summary><b>Do I need a GitHub token?</b></summary>
+
+Yes — without one you'll hit GitHub's 60-requests-per-hour unauthenticated limit almost immediately. The easiest path is to install the [GitHub CLI](https://cli.github.com/) and run `gh auth login` once. Fossick picks up your token automatically. No need to pass anything in the MCP config.
+
+</details>
+
+<details>
+<summary><b>Why <code>uvx</code> instead of <code>pip install</code>?</b></summary>
+
+`uvx` runs Fossick in a transient, isolated environment without polluting your global Python. It downloads on first use, caches for subsequent runs, and updates effortlessly. You also don't need to manage a virtualenv or worry about Python version conflicts. If you'd rather use pip, `pip install fossick-mcp` works — just point your MCP client at the installed `fossick-mcp` binary.
+
+</details>
+
+<details>
+<summary><b>Does Fossick use my GitHub API quota?</b></summary>
+
+Yes. Every search, file fetch, and tag list counts against your token's rate limits. Fossick splits requests across two buckets — Search API (30/min) and Core API (5,000/hr) — and pauses automatically when either is exhausted. For most discovery sessions you'll never hit the limits.
+
+</details>
+
+<details>
+<summary><b>Will it work with MCP client X?</b></summary>
+
+If your client supports the standard MCP `stdio` transport, yes. The standard `uvx fossick-mcp` config works in Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, Cline, Codex, and most others. See the [Installation](#installation) section for client-specific snippets.
+
+</details>
+
+<details>
+<summary><b>Does Fossick search private repos?</b></summary>
+
+Only those your GitHub token can access. The token's permissions are the only constraint — Fossick doesn't have its own ACL layer. If your token can read a private repo, Fossick can search it; if not, it can't.
+
+</details>
+
+<details>
+<summary><b>Why doesn't it do <code>git blame</code> / PR history / version diffs?</b></summary>
+
+Deliberate scope decision. Code archaeology (who changed what, why, when) is a different shape of problem and is well-served by `git` and the `gh` CLI. Fossick stays focused on the discovery workflow — finding and evaluating, not investigating.
+
+</details>
+
+<details>
+<summary><b>How fresh is the data?</b></summary>
+
+Live from GitHub on every request. Fossick caches search results for 120s, branch-pinned content for 300s, and SHA-pinned content for 1h to avoid hammering the API on repeated calls — but anything past the cache TTL is a fresh fetch.
+
+</details>
 
 ---
 
