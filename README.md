@@ -36,65 +36,36 @@ It does **not** do code archaeology — git blame, PR history, version diffs. Us
 
 ## Examples
 
-<details open>
-<summary><b>Find a library to use</b></summary>
+### Pick the right library for a new project
 
-```
-You: "I need a Rust TUI library — something newer than ratatui."
+> _"I need a Rust TUI library — something newer than ratatui."_
 
-Agent: → search_repos(queries=["rust tui terminal", "rust terminal ui framework"],
-                     language="Rust", stars="100..5000", pushed=">2026-02-01")
-       → list_tags(repo=<top candidate>)        # still maintained?
-       → repo_tree(repo=<top candidate>)        # what does the project look like?
-       → get_file(repo=<top candidate>, path="README.md")
-       → search_code(query="<library>::App", language="Rust")  # real usage in the wild
+The agent runs the full evaluation loop in one turn:
 
-       Here are 3 actively-maintained options with star counts, last release,
-       and example usage from real repos.
-```
+1. **`search_repos`** with multiple query phrasings (`"rust tui terminal"`, `"rust terminal ui framework"`) filtered by stars, language, and recency
+2. **`list_tags`** on the top candidates — is it actively maintained?
+3. **`repo_tree`** + **`get_file`** to read the README and core API
+4. **`search_code`** for real import statements in other repos — is anyone actually using it?
 
-</details>
+You get back 3 ranked options with stars, last release dates, and adoption signal. No browser tabs needed.
 
-<details>
-<summary><b>Find a usage pattern in real code</b></summary>
+### Find how real projects use an API
 
-```
-You: "How do people set up structlog with asyncio in production?"
+> _"How do people set up structlog with asyncio in production?"_
 
-Agent: → search_code(query="structlog configure_once asyncio", language="Python")
-       → get_file(repo=<best match>, path=<file>)
+The agent calls **`search_code`** for `structlog configure_once asyncio` filtered to Python, then **`get_file`** on the best match to read the full setup in context — not just a snippet.
 
-       Here's a complete setup from a production FastAPI app...
-```
+### Look up a specific symbol
 
-</details>
+> _"Where is the `Result` class defined in tokio?"_
 
-<details>
-<summary><b>Look up a specific symbol</b></summary>
+**`find_symbol`** with `repo="tokio-rs/tokio"`, `name="Result"` returns the actual AST-matched definition with file path and line number — no substring guessing.
 
-```
-You: "Where is the Result class defined in tokio?"
+### Check if a package is still alive
 
-Agent: → find_symbol(repo="tokio-rs/tokio", name="Result")
+> _"Is the requests library still maintained?"_
 
-       Defined in tokio/src/io/result.rs:34, type alias for std::io::Result.
-```
-
-</details>
-
-<details>
-<summary><b>Check if a package is alive</b></summary>
-
-```
-You: "Is the requests library still maintained?"
-
-Agent: → search_packages(name="requests", ecosystem="pypi")
-       → list_tags(repo="psf/requests")
-
-       v2.32.3 released 4 months ago. Active.
-```
-
-</details>
+**`search_packages`** for the PyPI metadata, then **`list_tags`** for the latest release date. Done in two calls.
 
 ---
 
