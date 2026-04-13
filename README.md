@@ -46,7 +46,7 @@ That's exactly what this tool does — but for code.
 Fossick gives your AI agent seven read-only tools to **prospect across all of GitHub, PyPI, and npm**, covering the full discovery loop end-to-end:
 
 1. **Search and discover.** Sift 200M+ repos with multi-query relevance ranking, find the small-but-good libraries that bigger tools bury, look up packages on PyPI and npm.
-2. **Drill into any repo without cloning.** Browse a remote repo's tree with depth and glob filters, read any file at any branch/tag/commit, and goto-definition for any class, function, or type via tree-sitter AST queries — all on remote GitHub, no local checkout needed.
+2. **Drill into any repo without cloning.** Browse a remote repo's tree with depth and glob filters, read any file at any branch/tag/commit, and goto-definition for any class, function, or type — all on remote GitHub, no local checkout needed.
 3. **Search code patterns across all of GitHub.** Full-text, regex, qualifier-aware search across every public file — find how an API is _actually_ used in production, not just in the docs.
 
 Useful any time you'd benefit from your agent reaching into the world's largest code corpus:
@@ -299,7 +299,7 @@ Seven read-only tools, organized by their role in the discovery workflow.
 |---|---|
 | **`repo_tree`** | Browse a repo's file layout with depth and glob filtering. |
 | **`get_file`** | Read any file at any branch, tag, or commit. |
-| **`find_symbol`** | Goto-definition via tree-sitter AST queries — find where a class, function, or type is actually declared. |
+| **`find_symbol`** | Goto-definition via real AST queries — find where a class, function, or type is actually declared, not just substring-matched. |
 | **`list_tags`** | View tags and recent releases. The fastest "is this still maintained?" check. |
 
 ### Search code across GitHub
@@ -315,8 +315,8 @@ All tools are **read-only, idempotent, and safe to auto-approve**. Every respons
 ## Why Fossick
 
 - **Built for the discovery workflow.** Tools follow the natural shape: find candidate → drill into it → read the API → see how others use it. Hint-chained next-step suggestions keep your agent on rails through the whole loop.
-- **Drill into any public repo without cloning.** Browse remote repo trees with depth + glob filters, read any file at any branch/tag/commit, and run real tree-sitter AST queries to goto-definition for any class, function, or type — all on remote GitHub.
-- **Multi-query search with relevance ranking.** `search_repos` accepts a list of phrasings in one call, reranks merged results by literal relevance × topic match × freshness × cross-phrasing robustness — surfaces the 500-star gem that ranks higher than the 50,000-star incumbent.
+- **Drill into any public repo without cloning.** Browse remote repo trees with depth + glob filters, read any file at any branch/tag/commit, and run real AST-based symbol search to goto-definition for any class, function, or type — all on remote GitHub.
+- **Multi-query search with smart ranking.** `search_repos` accepts a list of phrasings in one call and applies composite relevance ranking that prioritizes literal match over raw popularity — surfaces the 500-star gem that beats the 50,000-star incumbent.
 - **Lean on tokens by design.** 7 focused tools (not 30+), formatted-markdown outputs (not JSON dumps), TTL caching, hint chaining that cuts agent reasoning turns, and multi-query search that bundles N requests into 1. Every tool description and response is sized to keep your context budget free for real work.
 - **Rate-limit aware.** Tracks GitHub's Search and Core API buckets separately, sleeps on exhaustion, retries with exponential backoff.
 - **Zero config for `gh` users.** Already have the GitHub CLI authenticated? Nothing to configure.
@@ -371,7 +371,7 @@ Deliberate scope decision. Code archaeology (who changed what, why, when) is a d
 <details>
 <summary><b>How fresh is the data?</b></summary>
 
-Live from GitHub on every request. Fossick caches search results for 120s, branch-pinned content for 300s, and SHA-pinned content for 1h to avoid hammering the API on repeated calls — but anything past the cache TTL is a fresh fetch.
+Live from GitHub on every request. Fossick caches results briefly to avoid hammering the API on repeated identical calls, with longer TTLs for content pinned to a specific commit SHA. Anything past the TTL is a fresh fetch.
 
 </details>
 
@@ -412,7 +412,7 @@ Fossick tracks both GitHub API buckets and pauses automatically when either is e
 | **Core API** | 5,000 req/hr | `get_file`, `repo_tree`, `list_tags` |
 | **External** | No GitHub limit | `search_packages` (hits PyPI/npm directly) |
 
-Retries use exponential backoff on `403`, `429`, `502`, `503`. Results are cached (search: 120s, branch content: 300s, SHA-pinned content: 1h).
+Retries use exponential backoff on rate-limited and transient errors. Results are cached briefly to avoid redundant API calls, with longer TTLs for content pinned to a specific commit SHA.
 
 ---
 
