@@ -63,10 +63,23 @@ When in doubt, default to **cutting features rather than adding them**. Three si
 ## Submitting a change
 
 1. Open an issue first if it's a non-trivial change — better to align on direction before writing code.
-2. Branch off `main`.
+2. Fork the repo, branch off `main`, push to your fork.
 3. Add tests for new behavior, especially error-classifier branches.
 4. Run `uv run pytest` locally and make sure it's green.
 5. Open a PR with a description of the _why_, not just the _what_.
+
+CI will run unit + registration tests on every PR. The live integration job runs only on `main` after merge, so don't worry if you can't run it locally.
+
+## Maintainers and releases
+
+Fossick is solo-maintained by [@Lipdog](https://github.com/Lipdog).
+
+- **PRs welcome from anyone.** Open them against `main`. CI runs automatically.
+- **Only the maintainer merges PRs.** Expect review feedback before anything lands — we're deliberately conservative about scope (see [Discovery scope](#discovery-scope) above).
+- **Only the maintainer publishes to PyPI.** Releases are cut by pushing a `v*` tag to `main`, which triggers the [`publish.yml`](.github/workflows/publish.yml) workflow. The workflow uses PyPI's trusted publishing (OIDC) scoped to the `pypi` GitHub Actions environment — which is locked down so only the maintainer can authorize a publish, even if a contributor somehow pushed a tag.
+- **Versioning** follows semver. Patch bumps for fixes, minor for backward-compatible features, major for breaking changes to tool signatures or output shape.
+
+If you'd like to become a co-maintainer or take over an area, reach out via an issue.
 
 ## Reporting bugs
 
