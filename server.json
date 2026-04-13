@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.lipdog/fossick",
+  "title": "Fossick",
+  "description": "Search all of GitHub from your AI agent — find libraries, drill into repos, search code patterns. Seven read-only tools across GitHub, PyPI, and npm.",
+  "version": "0.1.3",
+  "repository": {
+    "url": "https://github.com/Lipdog/fossick-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "fossick-mcp",
+      "version": "0.1.3",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

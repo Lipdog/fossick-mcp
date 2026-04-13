@@ -478,3 +478,6 @@ See [`CLAUDE.md`](./CLAUDE.md) for the full architecture tour, key patterns, and
 ## License
 
 [MIT](./LICENSE) — fossick away.
+
+<!-- mcp-name: io.github.lipdog/fossick -->
+
