@@ -3,7 +3,7 @@
 
   <h3>Search all of GitHub from your AI agent.</h3>
 
-  <p><strong>Find libraries, read code, evaluate dependencies — across 200M+ repos, PyPI, and npm.</strong></p>
+  <p><strong>Find libraries, read code, and evaluate dependencies — across 200M+ repos, PyPI, and npm.</strong></p>
 
   <p>
     <a href="https://pypi.org/project/fossick-mcp/"><img alt="PyPI" src="https://img.shields.io/pypi/v/fossick-mcp?color=blue&label=pypi"></a>
@@ -21,30 +21,23 @@
 
 ---
 
-## Quick start
+## Overview
 
-The standard config — works in Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, and most other MCP clients:
+Fossick gives your AI agent seven read-only tools for the **"I'm starting a project — what should I install, and how do real projects use it?"** workflow.
 
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "command": "uvx",
-      "args": ["fossick-mcp"]
-    }
-  }
-}
-```
+It answers two questions agents constantly run into:
 
-That's it. No git clone, no paths. [uv](https://docs.astral.sh/uv/) downloads and runs Fossick on demand.
+1. **"What library should I use for this?"** — search 200M+ GitHub repos, evaluate candidates by stars / freshness / API shape.
+2. **"How do real projects actually use this API?"** — full-text search across every public file on GitHub, then read the matched files in context.
 
-> **Auth:** If you have the [GitHub CLI](https://cli.github.com/) installed and logged in (`gh auth login`), Fossick uses your token automatically. Otherwise, set `GITHUB_TOKEN` in your env or pass it via the MCP config (see [Authentication](#authentication)).
+It does **not** do code archaeology — git blame, PR history, version diffs. Use `git` and `gh` for that.
 
 ---
 
-## What you can do
+## Examples
 
-### Find a library to use
+<details open>
+<summary><b>Find a library to use</b></summary>
 
 ```
 You: "I need a Rust TUI library — something newer than ratatui."
@@ -57,10 +50,13 @@ Agent: → search_repos(queries=["rust tui terminal", "rust terminal ui framewor
        → search_code(query="<library>::App", language="Rust")  # real usage in the wild
 
        Here are 3 actively-maintained options with star counts, last release,
-       and example usage from real repos…
+       and example usage from real repos.
 ```
 
-### Find a usage pattern in real code
+</details>
+
+<details>
+<summary><b>Find a usage pattern in real code</b></summary>
 
 ```
 You: "How do people set up structlog with asyncio in production?"
@@ -68,10 +64,13 @@ You: "How do people set up structlog with asyncio in production?"
 Agent: → search_code(query="structlog configure_once asyncio", language="Python")
        → get_file(repo=<best match>, path=<file>)
 
-       Here's a complete setup from a production FastAPI app…
+       Here's a complete setup from a production FastAPI app...
 ```
 
-### Look up a specific symbol
+</details>
+
+<details>
+<summary><b>Look up a specific symbol</b></summary>
 
 ```
 You: "Where is the Result class defined in tokio?"
@@ -81,7 +80,10 @@ Agent: → find_symbol(repo="tokio-rs/tokio", name="Result")
        Defined in tokio/src/io/result.rs:34, type alias for std::io::Result.
 ```
 
-### Check if a package is alive
+</details>
+
+<details>
+<summary><b>Check if a package is alive</b></summary>
 
 ```
 You: "Is the requests library still maintained?"
@@ -91,6 +93,173 @@ Agent: → search_packages(name="requests", ecosystem="pypi")
 
        v2.32.3 released 4 months ago. Active.
 ```
+
+</details>
+
+---
+
+## Installation
+
+> **Prerequisite:** [uv](https://docs.astral.sh/uv/) — install with `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+> Then `uvx` will download and run Fossick on demand. No clone needed.
+
+### Claude Code
+
+The fastest path — one command:
+
+```bash
+# Project-scoped (lives in .mcp.json in this project)
+claude mcp add fossick -- uvx fossick-mcp
+
+# Or globally (lives in ~/.claude.json, available everywhere)
+claude mcp add --scope user fossick -- uvx fossick-mcp
+```
+
+Or add manually to `.mcp.json` / `~/.claude.json`:
+
+```json
+{
+  "mcpServers": {
+    "fossick": {
+      "command": "uvx",
+      "args": ["fossick-mcp"]
+    }
+  }
+}
+```
+
+### Other clients
+
+<details>
+<summary><b>Cursor</b></summary>
+
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=fossick&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJmb3NzaWNrLW1jcCJdfQ==)
+
+Or add manually to `~/.cursor/mcp.json` or `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "fossick": {
+      "command": "uvx",
+      "args": ["fossick-mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>VS Code</b></summary>
+
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522fossick%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522fossick-mcp%2522%255D%257D)
+
+Or via CLI:
+
+```bash
+code --add-mcp '{"name":"fossick","command":"uvx","args":["fossick-mcp"]}'
+```
+
+</details>
+
+<details>
+<summary><b>Claude Desktop</b></summary>
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
+
+```json
+{
+  "mcpServers": {
+    "fossick": {
+      "command": "uvx",
+      "args": ["fossick-mcp"]
+    }
+  }
+}
+```
+
+Restart Claude Desktop after saving.
+
+</details>
+
+<details>
+<summary><b>Windsurf</b></summary>
+
+Edit `~/.codeium/windsurf/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "fossick": {
+      "command": "uvx",
+      "args": ["fossick-mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Cline</b></summary>
+
+Edit `cline_mcp_settings.json` via the Cline extension's MCP settings panel:
+
+```json
+{
+  "mcpServers": {
+    "fossick": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["fossick-mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Codex</b></summary>
+
+```bash
+codex mcp add fossick uvx fossick-mcp
+```
+
+Or edit `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.fossick]
+command = "uvx"
+args = ["fossick-mcp"]
+```
+
+</details>
+
+<details>
+<summary><b>From source (development)</b></summary>
+
+```bash
+git clone https://github.com/Lipdog/fossick-mcp.git
+cd fossick-mcp
+uv sync
+```
+
+Then point your MCP config at the local clone:
+
+```json
+{
+  "mcpServers": {
+    "fossick": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/fossick-mcp", "fossick-mcp"]
+    }
+  }
+}
+```
+
+</details>
 
 ---
 
@@ -135,177 +304,7 @@ All tools are **read-only, idempotent, and safe to auto-approve**. Every respons
 
 ---
 
-## Install
-
-### Prerequisites
-
-- [uv](https://docs.astral.sh/uv/) — installs in one command:
-  ```bash
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  ```
-
-### Clients
-
-<details open>
-<summary><b>Claude Code</b></summary>
-
-Add to your project's `.mcp.json` (or `~/.claude.json` for global):
-
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "command": "uvx",
-      "args": ["fossick-mcp"]
-    }
-  }
-}
-```
-
-Or via CLI:
-
-```bash
-claude mcp add fossick uvx fossick-mcp
-```
-
-</details>
-
-<details>
-<summary><b>Claude Desktop</b></summary>
-
-Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
-
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "command": "uvx",
-      "args": ["fossick-mcp"]
-    }
-  }
-}
-```
-
-Restart Claude Desktop after saving.
-
-</details>
-
-<details>
-<summary><b>Cursor</b></summary>
-
-Click to install:
-
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=fossick&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJmb3NzaWNrLW1jcCJdfQ==)
-
-Or add manually to `~/.cursor/mcp.json` or `.cursor/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "command": "uvx",
-      "args": ["fossick-mcp"]
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>VS Code</b></summary>
-
-Click to install:
-
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522fossick%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522fossick-mcp%2522%255D%257D)
-
-Or via CLI:
-
-```bash
-code --add-mcp '{"name":"fossick","command":"uvx","args":["fossick-mcp"]}'
-```
-
-</details>
-
-<details>
-<summary><b>Windsurf</b></summary>
-
-Edit `~/.codeium/windsurf/mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "command": "uvx",
-      "args": ["fossick-mcp"]
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>Cline</b></summary>
-
-Edit `cline_mcp_settings.json` via the Cline extension's MCP settings panel:
-
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "type": "stdio",
-      "command": "uvx",
-      "args": ["fossick-mcp"]
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>Codex</b></summary>
-
-Add via CLI:
-
-```bash
-codex mcp add fossick uvx fossick-mcp
-```
-
-Or edit `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.fossick]
-command = "uvx"
-args = ["fossick-mcp"]
-```
-
-</details>
-
-<details>
-<summary><b>Install from source</b></summary>
-
-```bash
-git clone https://github.com/Lipdog/fossick-mcp.git
-cd fossick-mcp
-uv sync
-```
-
-Then point your MCP config at the local clone:
-
-```json
-{
-  "mcpServers": {
-    "fossick": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/fossick-mcp", "fossick-mcp"]
-    }
-  }
-}
-```
-
-</details>
+## Configuration
 
 ### Authentication
 
@@ -330,9 +329,7 @@ To pass a token explicitly:
 
 A token only needs public repo read access (no scopes selected is fine).
 
----
-
-## Rate limits
+### Rate limits
 
 Fossick tracks both GitHub API buckets and pauses automatically when either is exhausted.
 
@@ -357,7 +354,7 @@ uv run pytest -m live           # integration tests against real GitHub
 uv run fossick-mcp              # launch the server on stdio
 ```
 
-See [`CLAUDE.md`](./CLAUDE.md) for the full architecture tour, key patterns, and the recipe for adding new tools.
+See [`CLAUDE.md`](./CLAUDE.md) for the architecture tour, key patterns, and the recipe for adding new tools.
 
 ---
 
