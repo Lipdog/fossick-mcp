@@ -64,55 +64,35 @@ It does **not** do code archaeology — git blame, PR history, version diffs. Re
 
 ## Examples
 
-A few of the things you can ask your AI agent to do once Fossick is connected.
+Once Fossick is connected, here's the kind of thing you can ask your agent.
 
 ### Discover libraries and packages
 
-> _"Find me a small, actively-maintained Rust TUI library — something newer than ratatui."_
-
-> _"What are people using instead of LangChain these days?"_
-
-> _"Show me trending Python web frameworks released in the last 90 days."_
-
-> _"What's a good lightweight alternative to Pydantic for runtime validation?"_
-
-Get back ranked options with star counts, last release dates, and example usage from real repos.
+- _"Find me a small, actively-maintained Rust TUI library — something newer than ratatui."_
+- _"What are people using instead of LangChain these days?"_
+- _"Show me trending Python web frameworks released in the last 90 days."_
+- _"What's a good lightweight alternative to Pydantic for runtime validation?"_
 
 ### Drill into a specific repo
 
-> _"Browse the structure of `astral-sh/uv` — what's in `crates/`?"_
-
-> _"Read the main `__init__.py` from `pydantic/pydantic`."_
-
-> _"Where is the `Stream` class defined in `anthropics/anthropic-sdk-python`?"_
-
-> _"What's the latest release of `modelcontextprotocol/python-sdk` and when did it ship?"_
-
-Walk a repo's layout, read any file at any branch or tag, and goto-definition for any symbol — without ever cloning.
+- _"Browse the structure of `astral-sh/uv` — what's in `crates/`?"_
+- _"Read the main `__init__.py` from `pydantic/pydantic`."_
+- _"Where is the `Stream` class defined in `anthropics/anthropic-sdk-python`?"_
+- _"What's the latest release of `modelcontextprotocol/python-sdk` and when did it ship?"_
 
 ### Find code patterns in the wild
 
-> _"How do production FastAPI apps actually set up structured logging with `structlog` and `asyncio`?"_
-
-> _"Show me real examples of `tokio::select!` being used with timeout cancellation."_
-
-> _"Find Dockerfiles that build multi-stage Python images with `uv`."_
-
-> _"How are people calling the OpenAI API streaming endpoint from Go?"_
-
-Search across every public file on GitHub, then read the matched files in context.
+- _"How do production FastAPI apps actually set up structured logging with `structlog` and `asyncio`?"_
+- _"Show me real examples of `tokio::select!` being used with timeout cancellation."_
+- _"Find Dockerfiles that build multi-stage Python images with `uv`."_
+- _"How are people calling the OpenAI API streaming endpoint from Go?"_
 
 ### Vet a dependency before adopting it
 
-> _"Is the `requests` library still maintained?"_
-
-> _"Compare freshness of `httpx` vs `aiohttp` — last release dates, recent activity."_
-
-> _"Who actually uses `msgspec`? Show me real usage in production codebases."_
-
-> _"Find the GitHub repo behind the `polars` PyPI package and check its last release."_
-
-Confirm a package is alive, popular, and used the way you'd want to use it — before you commit `requirements.txt`.
+- _"Is the `requests` library still maintained?"_
+- _"Compare freshness of `httpx` vs `aiohttp` — last release dates, recent activity."_
+- _"Who actually uses `msgspec`? Show me real usage in production codebases."_
+- _"Find the GitHub repo behind the `polars` PyPI package and check its last release."_
 
 ---
 
