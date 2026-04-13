@@ -1,9 +1,9 @@
 <div align="center">
   <img src="assets/logo.png" alt="Fossick" width="220" />
 
-  <h3>Search all of GitHub from your AI agent.</h3>
+  <h3>Prospect across all of GitHub from your AI agent.</h3>
 
-  <p><strong>Find libraries, read code, and evaluate dependencies — across 200M+ repos, PyPI, and npm.</strong></p>
+  <p><strong>Find libraries, discover gems, search code patterns, and read real production code — across 200M+ repos, PyPI, and npm.</strong></p>
 
   <p>
     <a href="https://pypi.org/project/fossick-mcp/"><img alt="PyPI" src="https://img.shields.io/pypi/v/fossick-mcp?color=blue&label=pypi"></a>
@@ -21,16 +21,24 @@
 
 ---
 
-## Overview
+## What is Fossick
 
-Fossick gives your AI agent seven read-only tools for the **"I'm starting a project — what should I install, and how do real projects use it?"** workflow.
+> **fossick** /ˈfɒsɪk/ _verb_ (Australian/NZ) — to prospect or rummage for gems, especially the small-scale kind of mining where you sift creek beds and old tailings looking for what bigger operators missed.
 
-It answers two questions agents constantly run into:
+That's exactly what this tool does — but for code.
 
-1. **"What library should I use for this?"** — search 200M+ GitHub repos, evaluate candidates by stars / freshness / API shape.
-2. **"How do real projects actually use this API?"** — full-text search across every public file on GitHub, then read the matched files in context.
+Fossick gives your AI agent seven read-only tools to **prospect across all of GitHub, PyPI, and npm**: sift through 200M+ repos, search the contents of every public file, look up symbols across any codebase, and surface the small-but-good libraries that bigger tools would bury.
 
-It does **not** do code archaeology — git blame, PR history, version diffs. Use `git` and `gh` for that.
+It's useful any time you'd benefit from your agent reaching into the world's largest code corpus:
+
+- **Pick the right library.** Find a small, focused, actively-maintained option for any task — not just the most popular one.
+- **Discover hidden gems.** Surface the 500-star library that ranks higher on _relevance_ than the 50,000-star incumbent.
+- **Find code patterns.** Search how an API is actually called in production, not just in the docs. Real implementations from real projects.
+- **Get inspired.** See how others structured similar projects, what patterns they used, what tradeoffs they made.
+- **Stay current.** Discover what's trending, just-released, or new in an ecosystem — past your model's training cutoff.
+- **Goto-definition across repos.** Look up any class, function, or type in any public codebase via tree-sitter AST queries.
+
+It does **not** do code archaeology — git blame, PR history, version diffs. Reach for `git` and `gh` for that.
 
 ---
 
