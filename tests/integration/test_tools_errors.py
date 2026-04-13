@@ -48,7 +48,7 @@ pytestmark = pytest.mark.live
 # enough that it won't collide with anything a user might create.
 _GHOST_PATH = "fossick-test-does-not-exist-xyz123.py"
 _GHOST_REF = "fossick-test-no-such-branch-xyz123"
-_GHOST_REPO = "lipdog/fossick-test-no-such-repo-xyz123"
+_GHOST_REPO = "fossick-test-org/fossick-test-no-such-repo-xyz123"
 
 
 # -- get_file ----------------------------------------------------------------
