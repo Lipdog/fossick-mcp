@@ -14,8 +14,8 @@
   </p>
 
   <p>
-    <a href="https://cursor.com/install-mcp?name=fossick&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJmb3NzaWNrLW1jcCJdfQ=="><img alt="Install in Cursor" src="https://cursor.com/deeplink/mcp-install-dark.svg"></a>
-    <a href="https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522fossick%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522fossick-mcp%2522%255D%257D"><img alt="Install in VS Code" src="https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white"></a>
+    <a href="https://cursor.com/en/install-mcp?name=fossick&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJmb3NzaWNrLW1jcCJdfQ%3D%3D"><img alt="Install in Cursor" src="https://cursor.com/deeplink/mcp-install-dark.svg"></a>
+    <a href="https://insiders.vscode.dev/redirect/mcp/install?name=fossick&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22fossick-mcp%22%5D%7D"><img alt="Install in VS Code" src="https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white"></a>
   </p>
 </div>
 
@@ -104,7 +104,7 @@ Or add manually to `~/.claude.json` (user) or `.mcp.json` (project):
 <details>
 <summary><b>Cursor</b></summary>
 
-[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=fossick&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJmb3NzaWNrLW1jcCJdfQ==)
+[![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=fossick&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJmb3NzaWNrLW1jcCJdfQ%3D%3D)
 
 Or add manually to `~/.cursor/mcp.json` or `.cursor/mcp.json`:
 
@@ -124,7 +124,7 @@ Or add manually to `~/.cursor/mcp.json` or `.cursor/mcp.json`:
 <details>
 <summary><b>VS Code</b></summary>
 
-[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522fossick%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522fossick-mcp%2522%255D%257D)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=fossick&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22fossick-mcp%22%5D%7D)
 
 Or via CLI:
 
@@ -316,16 +316,52 @@ Retries use exponential backoff on `403`, `429`, `502`, `503`. Results are cache
 
 ## Development
 
+### Prerequisites
+
+- Python 3.11+
+- [uv](https://docs.astral.sh/uv/)
+
+### Setup
+
 ```bash
 git clone https://github.com/Lipdog/fossick-mcp.git
 cd fossick-mcp
 uv sync
-uv run pytest                   # unit + registration (no network)
-uv run pytest -m live           # integration tests against real GitHub
-uv run fossick-mcp              # launch the server on stdio
 ```
 
-See [`CLAUDE.md`](./CLAUDE.md) for the architecture tour, key patterns, and the recipe for adding new tools.
+### Run
+
+Launch the MCP server on stdio (for manual testing or local MCP-client config):
+
+```bash
+uv run fossick-mcp
+```
+
+### Test
+
+Unit and registration tests — no network, runs in seconds:
+
+```bash
+uv run pytest
+```
+
+Live integration tests — hits real GitHub against pinned `modelcontextprotocol/python-sdk@v1.14.0`:
+
+```bash
+uv run pytest -m live
+```
+
+### Build
+
+```bash
+uv build
+```
+
+Produces `dist/fossick_mcp-<version>.tar.gz` and the corresponding wheel.
+
+### Architecture
+
+See [`CLAUDE.md`](./CLAUDE.md) for the full architecture tour, key patterns, and the recipe for adding new tools.
 
 ---
 
