@@ -79,14 +79,14 @@ The agent calls **`search_code`** for `structlog configure_once asyncio` filtere
 The fastest path — one command:
 
 ```bash
-# Project-scoped (lives in .mcp.json in this project)
-claude mcp add fossick -- uvx fossick-mcp
-
-# Or globally (lives in ~/.claude.json, available everywhere)
+# Recommended: install for all your projects
 claude mcp add --scope user fossick -- uvx fossick-mcp
+
+# Or: commit to this project's .mcp.json (shared with your team)
+claude mcp add --scope project fossick -- uvx fossick-mcp
 ```
 
-Or add manually to `.mcp.json` / `~/.claude.json`:
+Or add manually to `~/.claude.json` (user) or `.mcp.json` (project):
 
 ```json
 {
@@ -195,7 +195,7 @@ Edit `cline_mcp_settings.json` via the Cline extension's MCP settings panel:
 <summary><b>Codex</b></summary>
 
 ```bash
-codex mcp add fossick uvx fossick-mcp
+codex mcp add fossick -- uvx fossick-mcp
 ```
 
 Or edit `~/.codex/config.toml`:
