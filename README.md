@@ -64,36 +64,55 @@ It does **not** do code archaeology — git blame, PR history, version diffs. Re
 
 ## Examples
 
-### Pick the right library for a new project
+A few of the things you can ask your AI agent to do once Fossick is connected.
 
-> _"I need a Rust TUI library — something newer than ratatui."_
+### Discover libraries and packages
 
-The agent runs the full evaluation loop in one turn:
+> _"Find me a small, actively-maintained Rust TUI library — something newer than ratatui."_
 
-1. **`search_repos`** with multiple query phrasings (`"rust tui terminal"`, `"rust terminal ui framework"`) filtered by stars, language, and recency
-2. **`list_tags`** on the top candidates — is it actively maintained?
-3. **`repo_tree`** + **`get_file`** to read the README and core API
-4. **`search_code`** for real import statements in other repos — is anyone actually using it?
+> _"What are people using instead of LangChain these days?"_
 
-You get back 3 ranked options with stars, last release dates, and adoption signal. No browser tabs needed.
+> _"Show me trending Python web frameworks released in the last 90 days."_
 
-### Find how real projects use an API
+> _"What's a good lightweight alternative to Pydantic for runtime validation?"_
 
-> _"How do people set up structlog with asyncio in production?"_
+Get back ranked options with star counts, last release dates, and example usage from real repos.
 
-The agent calls **`search_code`** for `structlog configure_once asyncio` filtered to Python, then **`get_file`** on the best match to read the full setup in context — not just a snippet.
+### Drill into a specific repo
 
-### Look up a specific symbol
+> _"Browse the structure of `astral-sh/uv` — what's in `crates/`?"_
 
-> _"Where is the `Result` class defined in tokio?"_
+> _"Read the main `__init__.py` from `pydantic/pydantic`."_
 
-**`find_symbol`** with `repo="tokio-rs/tokio"`, `name="Result"` returns the actual AST-matched definition with file path and line number — no substring guessing.
+> _"Where is the `Stream` class defined in `anthropics/anthropic-sdk-python`?"_
 
-### Check if a package is still alive
+> _"What's the latest release of `modelcontextprotocol/python-sdk` and when did it ship?"_
 
-> _"Is the requests library still maintained?"_
+Walk a repo's layout, read any file at any branch or tag, and goto-definition for any symbol — without ever cloning.
 
-**`search_packages`** for the PyPI metadata, then **`list_tags`** for the latest release date. Done in two calls.
+### Find code patterns in the wild
+
+> _"How do production FastAPI apps actually set up structured logging with `structlog` and `asyncio`?"_
+
+> _"Show me real examples of `tokio::select!` being used with timeout cancellation."_
+
+> _"Find Dockerfiles that build multi-stage Python images with `uv`."_
+
+> _"How are people calling the OpenAI API streaming endpoint from Go?"_
+
+Search across every public file on GitHub, then read the matched files in context.
+
+### Vet a dependency before adopting it
+
+> _"Is the `requests` library still maintained?"_
+
+> _"Compare freshness of `httpx` vs `aiohttp` — last release dates, recent activity."_
+
+> _"Who actually uses `msgspec`? Show me real usage in production codebases."_
+
+> _"Find the GitHub repo behind the `polars` PyPI package and check its last release."_
+
+Confirm a package is alive, popular, and used the way you'd want to use it — before you commit `requirements.txt`.
 
 ---
 
