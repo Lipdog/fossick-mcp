@@ -30,7 +30,6 @@
 - [Installation](#installation)
 - [Tools](#tools)
 - [Why Fossick](#why-fossick)
-- [Fossick vs alternatives](#fossick-vs-alternatives)
 - [FAQ](#faq)
 - [Configuration](#configuration)
 - [Development](#development)
@@ -316,71 +315,13 @@ All tools are **read-only, idempotent, and safe to auto-approve**. Every respons
 
 ## Why Fossick
 
-- **Discovery-shaped, not search-shaped.** Tools follow the workflow: find candidate → check if it's alive → read the API → see how others use it.
-- **Multi-query search.** `search_repos` accepts a list of phrasings in one call and reranks the merged results — catches options a single query would miss.
-- **Hint chaining.** Every response suggests the next tool to call with real values from the result, so the agent moves forward without guessing.
-- **Tree-sitter symbol search.** `find_symbol` runs real AST queries instead of substring matching.
+- **Built for the discovery workflow.** Tools follow the natural shape: find candidate → drill into it → read the API → see how others use it. Hint-chained next-step suggestions keep your agent on rails through the whole loop.
+- **Drill into any public repo without cloning.** Browse remote repo trees with depth + glob filters, read any file at any branch/tag/commit, and run real tree-sitter AST queries to goto-definition for any class, function, or type — all on remote GitHub.
+- **Multi-query search with relevance ranking.** `search_repos` accepts a list of phrasings in one call, reranks merged results by literal relevance × topic match × freshness × cross-phrasing robustness — surfaces the 500-star gem that ranks higher than the 50,000-star incumbent.
+- **Lean on tokens by design.** 7 focused tools (not 30+), formatted-markdown outputs (not JSON dumps), TTL caching, hint chaining that cuts agent reasoning turns, and multi-query search that bundles N requests into 1. Every tool description and response is sized to keep your context budget free for real work.
 - **Rate-limit aware.** Tracks GitHub's Search and Core API buckets separately, sleeps on exhaustion, retries with exponential backoff.
 - **Zero config for `gh` users.** Already have the GitHub CLI authenticated? Nothing to configure.
-
----
-
-## Fossick vs alternatives
-
-Other MCP servers in this space solve different problems. Here's how Fossick is actually different.
-
-### Fossick covers a complete three-phase workflow
-
-Most "GitHub MCP" servers stop at search. Fossick does all three phases of an actual discovery session in one server:
-
-1. **Discover** — multi-query search, smart relevance ranking, freshness/language/star filters, PyPI + npm lookup. Surfaces the small-but-good options, not just the popular ones.
-2. **Drill down** into any public repo (no clone needed) — browse the file tree with depth + glob filters, read any file at any branch/tag/commit, and run **tree-sitter AST queries** to goto-definition for any class, function, or type. This drill-down phase is where most agents lose track; Fossick's hint chain keeps them on rails.
-3. **Search code patterns** across all of GitHub — full-text, regex, qualifier-aware search across every public file. Find how an API is _actually_ used in production.
-
-The drill-down phase is the underrated part. Once you've identified a candidate, Fossick lets your agent walk its layout, read its README, find where `class Foo` is defined, and pull the exact file that defines its main API — all without cloning, all on remote GitHub.
-
-### Capability matrix
-
-| Capability | Fossick | [octocode-mcp](https://github.com/bgauryy/octocode-mcp) | [github-mcp-server](https://github.com/github/github-mcp-server) | WebFetch |
-|---|:---:|:---:|:---:|:---:|
-| **Search public GitHub repos** (multi-query, smart rank) | ✅ | ✅ | ✅ | — |
-| **Browse a remote repo's tree** (depth + glob) | ✅ | ✅ | ✅ | — |
-| **Read remote files at any ref** | ✅ | ✅ | ✅ | — |
-| **AST-aware symbol search across any public repo** (no clone) | **✅** | local only | — | — |
-| **Full-text code search across all of GitHub** | ✅ | ✅ | ✅ | — |
-| **PyPI + npm package lookup** | ✅ | npm only | — | — |
-| **Hint-chained workflow** (next-step suggestions) | **✅** | — | — | — |
-| **Local filesystem search + LSP** | — | **✅** | — | — |
-| **GitLab support** | — | **✅** | — | — |
-| **Manage your own GitHub** (issues, PRs, Actions, security) | — | — | **✅** | — |
-| **Skills marketplace** (planning, RFC, PR review, doc writer) | — | **✅** | — | — |
-| **Fetch arbitrary URLs** | — | — | — | **✅** |
-| **Read-only / safe to auto-approve** | ✅ | partial | partial (writes by default) | ✅ |
-| **Always-on tool count** | **7** | many (GitHub + local + LSP + skills) | many (multiple toolsets) | 1 |
-
-### When to pick which
-
-- **Pick Fossick** when you want a focused, lightweight server for searching, drilling into, and reading public GitHub code — and you care about agent token budget.
-- **Pick octocode-mcp** when you spend most of your time in **local** codebases (it has full LSP), or when you want its broader "skills" surface (planning, RFC writing, doc generation).
-- **Pick github-mcp-server** when you need an agent that can **act on** your own repos — file issues, open PRs, run workflows, audit security alerts.
-- **Use WebFetch** for one-off URL grabs that aren't repo-shaped.
-
-These are complementary. A typical setup: **Fossick + github-mcp-server + WebFetch**. Add octocode if you also want LSP on local files.
-
-### A note on token consumption
-
-Every MCP server you connect to loads its **tool schemas into your agent's context on every turn**. The schemas never leave context until the session ends, so a 30-tool server costs you that overhead on every message — even on turns that don't use any of its tools.
-
-Fossick is built lean for a reason:
-
-- **7 tools, not 30+.** Smaller always-on schema footprint than tools-everything servers.
-- **Outputs are formatted markdown, not JSON dumps.** A `search_repos` call returns a clean ranked list; you don't wade through wrapper objects and unused fields.
-- **TTL caching** prevents repeated identical calls from re-paying token costs.
-- **Hint chaining** means each tool response includes the next sensible action, so the agent doesn't burn turns on "what should I do next?" reasoning.
-- **Multi-query search** runs N phrasings in **one call** with merged + ranked results — saves N - 1 round trips.
-- **`find_symbol`** uses tree-sitter to return the exact AST-matched definition snippet, not the whole file.
-
-Token efficiency matters most in multi-server setups — every byte you save on Fossick's overhead is a byte the rest of the session can spend on real work.
+- **Plays well with others.** Read-only, idempotent, safe to auto-approve. Pair Fossick with [github-mcp-server](https://github.com/github/github-mcp-server) when you also need to act on your own repos (issues, PRs, Actions).
 
 ---
 
