@@ -76,17 +76,35 @@ The agent calls **`search_code`** for `structlog configure_once asyncio` filtere
 
 ### Claude Code
 
-The fastest path — one command:
+Three ways to install, depending on whether you want it globally, shared with your team, or just locally in this one project.
+
+#### Global (recommended)
+
+Available in every project on your machine. Stored in `~/.claude.json`.
 
 ```bash
-# Recommended: install for all your projects
-claude mcp add --scope user fossick -- uvx fossick-mcp
-
-# Or: commit to this project's .mcp.json (shared with your team)
-claude mcp add --scope project fossick -- uvx fossick-mcp
+claude mcp add --scope user fossick uvx fossick-mcp
 ```
 
-Or add manually to `~/.claude.json` (user) or `.mcp.json` (project):
+#### Project-shared (committed to git)
+
+Lives in `.mcp.json` at the project root. Anyone who clones the repo gets the same MCP server. Use this for team projects where everyone should have Fossick available.
+
+```bash
+claude mcp add --scope project fossick uvx fossick-mcp
+```
+
+#### Project-local (just this project, not committed)
+
+Only enabled in this one project for your own machine. Doesn't show up for collaborators. This is the default scope if you omit `--scope`.
+
+```bash
+claude mcp add fossick uvx fossick-mcp
+```
+
+#### Manual config
+
+If you'd rather edit the file directly, the JSON shape is the same in every scope's config file (`~/.claude.json` for user, `.mcp.json` for project):
 
 ```json
 {
