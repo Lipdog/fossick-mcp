@@ -76,35 +76,38 @@ The agent calls **`search_code`** for `structlog configure_once asyncio` filtere
 
 ### Claude Code
 
-Three ways to install, depending on whether you want it globally, shared with your team, or just locally in this one project.
+Three install scopes. Pick the one that matches how you want Fossick to be available — globally, shared with your team, or just for you in one project. The scope flag controls where the config gets written ([Claude Code MCP scopes](https://code.claude.com/docs/en/mcp)).
 
-#### Global (recommended)
+#### Global (recommended for personal use)
 
-Available in every project on your machine. Stored in `~/.claude.json`.
-
-```bash
-claude mcp add --scope user fossick uvx fossick-mcp
-```
-
-#### Project-shared (committed to git)
-
-Lives in `.mcp.json` at the project root. Anyone who clones the repo gets the same MCP server. Use this for team projects where everyone should have Fossick available.
+Available in **every project** on your machine. Stored in `~/.claude.json`, private to your user account.
 
 ```bash
-claude mcp add --scope project fossick uvx fossick-mcp
+claude mcp add fossick --scope user uvx fossick-mcp
 ```
 
-#### Project-local (just this project, not committed)
+#### Team-shared (committed to git)
 
-Only enabled in this one project for your own machine. Doesn't show up for collaborators. This is the default scope if you omit `--scope`.
+Stored in `.mcp.json` at the project root, **checked into version control**. Anyone who clones the repo gets the same MCP server. Use this when the whole team should have Fossick.
+
+```bash
+claude mcp add fossick --scope project uvx fossick-mcp
+```
+
+#### This project only (default)
+
+**Local scope** is the default. Only enabled in the current project, only for you. Stored in `~/.claude.json` under this project's path — not committed, not shared with collaborators.
 
 ```bash
 claude mcp add fossick uvx fossick-mcp
 ```
 
-#### Manual config
+#### Manual install
 
-If you'd rather edit the file directly, the JSON shape is the same in every scope's config file (`~/.claude.json` for user, `.mcp.json` for project):
+If you'd rather skip the CLI, write the config yourself. The JSON shape is the same regardless of scope — only the file changes:
+
+- `~/.claude.json` for user / local scope
+- `.mcp.json` (project root) for project scope
 
 ```json
 {
