@@ -3,7 +3,7 @@
   "name": "io.github.Lipdog/fossick",
   "title": "Fossick",
   "description": "Search all of GitHub from your AI agent — find libraries, drill into repos, find code patterns.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "repository": {
     "url": "https://github.com/Lipdog/fossick-mcp",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "fossick-mcp",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "transport": {
         "type": "stdio"
       }
